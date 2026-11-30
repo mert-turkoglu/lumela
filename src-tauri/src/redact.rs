@@ -1005,10 +1005,12 @@ mod tests {
             ("gray inverted stretched x2", up(&gray(&img, true, true), 2)),
             ("gray inverted stretched x3", up(&gray(&img, true, true), 3)),
         ];
+        let mut report = Vec::new();
         for (name, v) in variants {
             let r = e.recognize(&v, Some("en-US")).map(|r| r.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>());
-            eprintln!("PROBE {name}: {r:?}");
+            report.push(format!("PROBE {name}: {r:?}"));
         }
+        panic!("\n{}", report.join("\n"));
     }
 
     /// How much of the line from (x, y) of width `w` and height `h`, taken through its middle,
