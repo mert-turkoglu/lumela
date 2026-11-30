@@ -7,6 +7,7 @@ import { LANGUAGES, useT } from "../i18n";
 import {
   AppSettings, defaultSaveDir, getAppSettings, OcrLanguage, ocrLanguages, RedactCategories, setAppSettings,
 } from "../lib/ipc";
+import type { RedactMode } from "../lib/annotations";
 import { AppPrefs, useStore } from "../lib/store";
 import { checkForUpdate, installUpdate } from "../lib/updates";
 import { Toggle } from "../ui/controls";
@@ -170,6 +171,7 @@ function Updates() {
   );
 }
 
+const REDACT_MODES: RedactMode[] = ["solid", "pixelate", "blur"];
 const CATEGORIES: Exclude<keyof RedactCategories, "customWords">[] = ["emails", "creditCards", "ibans", "ipAddresses", "apiKeys"];
 
 function Ocr() {
@@ -187,6 +189,13 @@ function Ocr() {
         </select>
       </label>
       <h3>{t.settings.autoRedact}</h3>
+      <label className="field">
+        <span>{t.settings.autoRedactMode}</span>
+        <select value={prefs.autoRedactMode} onChange={(e) => setPrefs({ autoRedactMode: e.target.value as RedactMode })}>
+          {REDACT_MODES.map((m) => <option key={m} value={m}>{t.tools.redactModes[m]}</option>)}
+        </select>
+      </label>
+      <p className="dim">{t.settings.autoRedactModeHint}</p>
       {CATEGORIES.map((k) => (
         <Toggle key={k} label={t.settings.categories[k]} checked={prefs.autoRedact[k]} onChange={(v) => setPrefs({ autoRedact: { ...prefs.autoRedact, [k]: v } })} />
       ))}

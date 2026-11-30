@@ -5,7 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
-  Annotation, applyStyle, drawAnnotations, emptyHistory, historyReducer, newId, RenderContext, renumberSteps, reorder,
+  Annotation, applyStyle, drawAnnotations, emptyHistory, historyReducer, RenderContext, renumberSteps, reorder,
   TextAnn,
 } from "../lib/annotations";
 import { autoGradient, Background, computeLayout, DEFAULT_SETTINGS, dominantEdgeColor, Layout, trimBounds, unit } from "../lib/beautify";
@@ -13,7 +13,9 @@ import {
   copyCanvas, copyText, currentInfo, currentPixels, detectSensitive, ImageInfo, loadClipboardImage, loadImageFile, ocrCurrent,
   OcrResult, readImageFile, saveCanvas, startCapture,
 } from "../lib/ipc";
-import { hitsToRects, selectedText, wordsInCrop } from "../lib/ocrText";
+import { selectedText, wordsInCrop } from "../lib/ocrText";
+import { applyReview, ReviewRegion, reviewRegions } from "../lib/redactReview";
+import RedactReviewLayer from "./RedactReviewLayer";
 import { historyGetState, historyPutState, openSettings, screenPermission } from "../lib/ipc";
 import PermissionDialog from "./PermissionDialog";
 import { playShutter } from "../lib/sound";
@@ -263,7 +265,10 @@ export default function Editor() {
   const [ocrBusy, setOcrBusy] = useState(false);
   const [wordSel, setWordSel] = useState<Set<string>>(new Set());
   const [redactBusy, setRedactBusy] = useState(false);
+  // Areas auto redact found, shown for a check before they are covered.
+  const [review, setReview] = useState<{ imageId: number; regions: ReviewRegion[] } | null>(null);
   const imageId = img?.info.id;
+  const reviewing = review !== null && review.imageId === imageId;
   const ocrFor = ocr && ocr.id === imageId ? ocr.result : null;
   const words = useMemo(() => (ocrFor && source ? wordsInCrop(ocrFor, source.crop) : []), [ocrFor, source]);
 
@@ -285,7 +290,7 @@ export default function Editor() {
   };
 
   const autoRedact = async () => {
-    if (!source || redactBusy) return;
+    if (!source || imageId === undefined || redactBusy || reviewing) return;
     setRedactBusy(true);
     try {
       const hits = await detectSensitive(prefs.autoRedact, prefs.ocrLanguage);
@@ -293,20 +298,27 @@ export default function Editor() {
         notify(t.toast.nothingSensitive);
         return;
       }
-      const rects = hitsToRects(hits, source.crop, 2 * u);
-      const added: Annotation[] = rects.map((r) => ({
-        id: newId(), kind: "redact", ...r, mode: tools.redactMode, color: tools.redactColor,
-      }));
-      commit([...annotations, ...added]);
-      setSelected(added.map((a) => a.id));
+      setReview({ imageId, regions: reviewRegions(hits, source.crop, 2 * u) });
+      setSelected([]);
+      setEditing(null);
       setTool("select");
-      notify(t.toast.redacted(hits.length));
     } catch (e) {
       notify(String(e), true);
     } finally {
       setRedactBusy(false);
     }
   };
+
+  const applyReviewNow = () => {
+    if (!reviewing) return;
+    const added = applyReview(review.regions, prefs.autoRedactMode, tools.redactColor);
+    setReview(null);
+    if (!added.length) return;
+    commit([...annotations, ...added]);
+    setSelected(added.map((a) => a.id));
+    notify(t.toast.redacted(added.length));
+  };
+  const cancelReview = () => setReview(null);
 
   // Optionally redact as soon as a new image arrives.
   const autoRedactRef = useRef(autoRedact);
@@ -319,6 +331,11 @@ export default function Editor() {
   // ------------------------------------------------------------ actions
   const run = async (fn: () => Promise<void>) => {
     if (busy) return;
+    // Nothing found by auto redact is covered until the review is applied: don't export it bare.
+    if (reviewing) {
+      notify(t.review.finishFirst, true);
+      return;
+    }
     setBusy(true);
     try { await fn(); } catch (e) { notify(String(e), true); } finally { setBusy(false); }
   };
@@ -381,12 +398,14 @@ export default function Editor() {
   // Keyboard shortcuts
   const actions = useRef({
     copy: () => {}, quickSave, saveAs, openFile, paste, deleteSelection, order, chooseTool, hasImage: false, selectAll: () => {},
+    reviewing: false, applyReview: () => {}, cancelReview: () => {},
   });
   actions.current = {
     // With words selected in the text tool, Ctrl+C copies the text instead of the image.
     copy: () => (tool === "ocr" && wordSel.size ? copyWords(false) : copy()),
     quickSave, saveAs, openFile, paste, deleteSelection, order, chooseTool,
     hasImage: !!source, selectAll: () => setSelected(annotations.map((a) => a.id)),
+    reviewing, applyReview: applyReviewNow, cancelReview,
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -394,7 +413,10 @@ export default function Editor() {
       const a = actions.current;
       const k = e.key.toLowerCase();
       let handled = true;
-      if (e.ctrlKey || e.metaKey) {
+      if (a.reviewing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "Enter" || e.key === "Escape")) {
+        if (e.key === "Enter") a.applyReview();
+        else a.cancelReview();
+      } else if (e.ctrlKey || e.metaKey) {
         if (k === "c") a.copy();
         else if (k === "s" && e.shiftKey) a.saveAs();
         else if (k === "s") a.quickSave();
@@ -440,11 +462,11 @@ export default function Editor() {
         </div>
         <div className="group">
           {source && view && <span className="dim">{view.layout.width} × {view.layout.height}</span>}
-          <button className="primary" disabled={!source || busy} onClick={copy} title="Ctrl+C"><Copy size={15} aria-hidden />{t.toolbar.copy}</button>
-          <button disabled={!source || busy} onClick={quickSave} title="Ctrl+S"><Save size={15} aria-hidden />{t.toolbar.save}</button>
-          <button disabled={!source || busy} onClick={saveAs} title="Ctrl+Shift+S"><SaveAll size={15} aria-hidden />{t.toolbar.saveAs}</button>
+          <button className="primary" disabled={!source || busy || reviewing} onClick={copy} title="Ctrl+C"><Copy size={15} aria-hidden />{t.toolbar.copy}</button>
+          <button disabled={!source || busy || reviewing} onClick={quickSave} title="Ctrl+S"><Save size={15} aria-hidden />{t.toolbar.save}</button>
+          <button disabled={!source || busy || reviewing} onClick={saveAs} title="Ctrl+Shift+S"><SaveAll size={15} aria-hidden />{t.toolbar.saveAs}</button>
           <button
-            className="drag-out" disabled={!source || busy} onMouseDown={(e) => { if (e.button === 0) dragOut(); }}
+            className="drag-out" disabled={!source || busy || reviewing} onMouseDown={(e) => { if (e.button === 0) dragOut(); }}
             title={t.toolbar.dragHint}
           ><GripVertical size={15} aria-hidden />{t.toolbar.drag}</button>
         </div>
@@ -455,7 +477,7 @@ export default function Editor() {
         onUndo={() => dispatch({ type: "undo" })} onRedo={() => dispatch({ type: "redo" })}
         onDelete={deleteSelection} onOrder={order} onStyleSelection={styleSelection}
         ocr={{ busy: ocrBusy, words: words.length, selected: wordSel.size, onCopySelected: () => copyWords(false), onCopyAll: () => copyWords(true) }}
-        onAutoRedact={autoRedact} autoRedactBusy={redactBusy}
+        onAutoRedact={autoRedact} autoRedactBusy={redactBusy} autoRedactReviewing={reviewing}
       />
 
       <main className="workspace">
@@ -474,6 +496,12 @@ export default function Editor() {
               {view && tool === "ocr" && (
                 <TextSelectLayer layout={view.layout} fit={view.fit} words={words} selected={wordSel} onSelect={setWordSel} />
               )}
+              {view && reviewing && (
+                <RedactReviewLayer
+                  layout={view.layout} fit={view.fit} regions={review.regions} labels={t.review.categories}
+                  onChange={(regions) => setReview({ ...review, regions })}
+                />
+              )}
               {view && editingAnn && (
                 <TextEditor key={editingAnn.id} ann={editingAnn} layout={view.layout} fit={view.fit} onDone={finishText} onCancel={cancelText} />
               )}
@@ -488,6 +516,18 @@ export default function Editor() {
                 <dt>Ctrl+Shift+1</dt><dd>{t.empty.fullscreen}</dd>
                 <dt>Ctrl+V / Ctrl+O</dt><dd>{t.empty.paste}</dd>
               </dl>
+            </div>
+          )}
+          {reviewing && (
+            <div className="review-bar" role="dialog" aria-label={t.review.title}>
+              <div>
+                <strong>{t.review.summary(review.regions.filter((g) => g.on).length, review.regions.length)}</strong>
+                <div className="dim">{t.review.hint}</div>
+              </div>
+              <button onClick={cancelReview} title="Esc">{t.review.cancel}</button>
+              <button className="primary" onClick={applyReviewNow} title="Enter">
+                {t.review.apply(review.regions.filter((g) => g.on).length)}
+              </button>
             </div>
           )}
         </div>

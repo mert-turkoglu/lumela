@@ -150,11 +150,25 @@ await page.keyboard.press("Control+z");
 await frames();
 check("undo brings back 1, 2, 3", (await stepNumbers()) === "[1,2,3]", await stepNumbers());
 
-// Auto-redact adds one redaction per sensitive hit
+// Auto-redact shows what it found for a check before covering anything
+const redactsBefore = await page.evaluate(() => window.__scs.annotations.filter((a) => a.kind === "redact").length);
 await page.locator("button", { hasText: "Auto redact" }).click();
+await page.waitForSelector(".review-bar", { timeout: 5000 });
+check("auto-redact shows 4 areas to review", (await page.locator(".review-region").count()) === 4);
+check("nothing is covered before applying", (await page.evaluate(() => window.__scs.annotations.filter((a) => a.kind === "redact").length)) === redactsBefore);
+check("export is blocked while reviewing", await page.locator("button.primary", { hasText: "Copy" }).isDisabled());
+await shot("6a-auto-redact-review");
+// Skip one hit and add an area by dragging over the image.
+await page.locator(".review-region").first().click();
+check("clicked area is skipped", (await page.locator(".review-region.off").count()) === 1);
+await drag([900, 700], [1000, 740]);
+check("dragging adds an area", (await page.locator(".review-region").count()) === 5);
+await page.locator(".review-bar button.primary").click();
 await page.waitForFunction(() => document.querySelector(".toast")?.textContent?.includes("redacted"), null, { timeout: 5000 });
 check("auto-redact reports 4 areas", (await page.locator(".toast").textContent()).startsWith("4 "));
-await shot("6-auto-redacted");
+const added = await page.evaluate((n) => window.__scs.annotations.filter((a) => a.kind === "redact").slice(n), redactsBefore);
+check("applied areas are solid boxes", added.length === 4 && added.every((a) => a.mode === "solid"), JSON.stringify(added.map((a) => a.mode)));
+await shot("6b-auto-redacted");
 
 // Text selection: drag over the server IP line, copy the selected words
 await useTool("KeyT", "ocr");

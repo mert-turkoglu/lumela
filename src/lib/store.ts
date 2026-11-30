@@ -12,6 +12,8 @@ export interface AppPrefs {
   /** OCR language tag; empty = system languages. */
   ocrLanguage: string;
   autoRedact: RedactCategories;
+  /** How auto redact covers what it finds. Solid by default: pixelate and blur can leave a short token guessable. */
+  autoRedactMode: RedactMode;
   /** Run auto-redact as soon as an image is loaded. */
   autoRedactOnLoad: boolean;
   /** Shutter sound when a capture lands in the editor. */
@@ -33,6 +35,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   format: "png",
   ocrLanguage: "",
   autoRedact: { emails: true, creditCards: true, ibans: true, ipAddresses: true, apiKeys: true, customWords: [] },
+  autoRedactMode: "solid",
   autoRedactOnLoad: false,
   sounds: true,
   compressPng: true,

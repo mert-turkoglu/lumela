@@ -60,6 +60,18 @@ export const tr: Dict = {
     fullscreen: "Tam ekran",
     paste: "Panodan / dosyadan aç",
   },
+  review: {
+    title: "Otomatik karartmayı kontrol et",
+    summary: (on, total) => `${total} alandan ${on} tanesi karartılacak`,
+    hint: "Atlamak için bir alana tıklayın, eklemek için görüntü üzerinde sürükleyin. Metin tanıma bazı şeyleri kaçırabilir.",
+    apply: (n) => `${n} alanı karart`,
+    cancel: "İptal",
+    finishFirst: "Önce otomatik karartma kontrolünü uygulayın ya da iptal edin",
+    categories: {
+      email: "E-posta", "credit-card": "Kart numarası", iban: "IBAN", "ip-address": "IP adresi", "api-key": "API anahtarı",
+      "custom-word": "Özel kelime", manual: "Eklendi",
+    },
+  },
   toast: {
     copied: "Panoya kopyalandı",
     saved: (path) => `Kaydedildi: ${path}`,
@@ -173,7 +185,9 @@ export const tr: Dict = {
     categories: { emails: "E-posta adresleri", creditCards: "Kredi kartı numaraları", ibans: "Banka hesap numaraları (IBAN)", ipAddresses: "IP adresleri", apiKeys: "API anahtarları ve token'lar" },
     customWords: "Özel kelimeler",
     customWordsHint: "Her satıra bir kelime ya da ifade: şirket veya müşteri adı, proje kodu, sunucu adı gibi. Büyük/küçük harf fark etmez; acme yazınca acme-prod-db de kapanır.",
-    redactOnLoad: "Görüntü açılınca otomatik karart",
+    autoRedactMode: "Karartma biçimi",
+    autoRedactModeHint: "Düz renk kutular okunabilecek hiçbir şey bırakmaz. Piksel ve bulanık, kısa bir token'ı ya da kartın son hanelerini tahmin ettirecek kadar iz bırakabilir.",
+    redactOnLoad: "Görüntü açılınca hassas metinleri ara",
     ocrPrivacy: "Metin tanıma cihaz üzerinde çalışır, görüntüler hiçbir yere gönderilmez.",
   },
 };

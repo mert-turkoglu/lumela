@@ -32,6 +32,8 @@ interface Props {
   ocr: { busy: boolean; words: number; selected: number; onCopySelected: () => void; onCopyAll: () => void };
   onAutoRedact: () => void;
   autoRedactBusy: boolean;
+  /** Found areas are waiting for a check; another run would replace them. */
+  autoRedactReviewing: boolean;
 }
 
 function Colors({ value, onChange }: { value: string; onChange: (c: string) => void }) {
@@ -95,7 +97,7 @@ export default function ToolBar(p: Props) {
         <button disabled={!p.selection.length} onClick={() => p.onOrder(false)} title={t.tools.backHint}><SendToBack size={15} aria-hidden />{t.tools.back}</button>
         <button disabled={!p.selection.length} onClick={p.onDelete} title={t.tools.deleteHint}><Trash2 size={15} aria-hidden />{t.tools.delete}</button>
         <span className="sep" />
-        <button disabled={p.disabled || p.autoRedactBusy} onClick={p.onAutoRedact} title={t.tools.autoRedactHint}>
+        <button disabled={p.disabled || p.autoRedactBusy || p.autoRedactReviewing} onClick={p.onAutoRedact} title={t.tools.autoRedactHint}>
           <Sparkles size={15} aria-hidden />
           {p.autoRedactBusy ? t.tools.autoRedactBusy : t.tools.autoRedact}
         </button>

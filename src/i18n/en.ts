@@ -59,6 +59,18 @@ export const en = {
     fullscreen: "Full screen",
     paste: "Paste / open a file",
   },
+  review: {
+    title: "Check auto redact",
+    summary: (on: number, total: number) => `${on} of ${total} area(s) will be covered`,
+    hint: "Click an area to skip it, drag over the image to add one. Text recognition can miss things.",
+    apply: (n: number) => `Cover ${n}`,
+    cancel: "Cancel",
+    finishFirst: "Apply or cancel the auto redact check first",
+    categories: {
+      email: "Email", "credit-card": "Card number", iban: "IBAN", "ip-address": "IP address", "api-key": "API key",
+      "custom-word": "Custom word", manual: "Added",
+    },
+  },
   toast: {
     copied: "Copied to clipboard",
     saved: (path: string) => `Saved: ${path}`,
@@ -172,7 +184,9 @@ export const en = {
     categories: { emails: "Email addresses", creditCards: "Credit card numbers", ibans: "Bank account numbers (IBAN)", ipAddresses: "IP addresses", apiKeys: "API keys and tokens" },
     customWords: "Custom words",
     customWordsHint: "One word or phrase per line, such as a company or customer name, a project code or a hostname. Case does not matter, and acme also covers acme-prod-db.",
-    redactOnLoad: "Redact automatically when an image opens",
+    autoRedactMode: "Cover with",
+    autoRedactModeHint: "Solid boxes leave nothing to read back. Pixelate and blur can leave enough of a short token or the last digits of a card to guess them.",
+    redactOnLoad: "Look for sensitive text when an image opens",
     ocrPrivacy: "Text recognition runs on your device; images are never uploaded.",
   },
 };
