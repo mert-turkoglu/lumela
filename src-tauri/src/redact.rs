@@ -2,6 +2,7 @@
 //! words such as company or customer names) in OCR output and returns the boxes to cover.
 
 use std::net::{Ipv4Addr, Ipv6Addr};
+use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -164,6 +165,11 @@ pub fn iban_valid(iban: &str) -> bool {
     rem == 1
 }
 
+/// Index ranges of words that together make one number (a card or an IBAN).
+type Runs = Vec<RangeInclusive<usize>>;
+/// Finds runs on one line, skipping words already covered.
+type RunFinder = fn(&[Word], &[bool]) -> Runs;
+
 /// Runs of words, starting at a word whose text passes `start`, made of words that `piece`
 /// turns into characters, ending at the longest prefix that `valid` accepts. Words already
 /// covered end a run. Returns the index ranges of the runs.
@@ -174,7 +180,7 @@ fn grouped_runs(
     start: impl Fn(&str) -> bool,
     piece: impl Fn(&str) -> Option<String>,
     valid: impl Fn(&str) -> bool,
-) -> Vec<std::ops::RangeInclusive<usize>> {
+) -> Runs {
     let mut out = Vec::new();
     let mut i = 0;
     while i < words.len() {
@@ -205,7 +211,7 @@ fn grouped_runs(
 
 /// Card numbers are often split into groups ("4111 1111 1111 1111"): look for runs of
 /// digit-only words whose digits pass the Luhn check.
-fn card_hits(words: &[Word], used: &[bool]) -> Vec<std::ops::RangeInclusive<usize>> {
+fn card_hits(words: &[Word], used: &[bool]) -> Runs {
     grouped_runs(
         words,
         used,
@@ -218,7 +224,7 @@ fn card_hits(words: &[Word], used: &[bool]) -> Vec<std::ops::RangeInclusive<usiz
 
 /// IBANs are usually printed in groups of four ("DE89 3704 0044 0532 0130 00"): a run that
 /// starts with the country code and check digits and passes the mod-97 check.
-fn iban_hits(words: &[Word], used: &[bool]) -> Vec<std::ops::RangeInclusive<usize>> {
+fn iban_hits(words: &[Word], used: &[bool]) -> Runs {
     grouped_runs(
         words,
         used,
@@ -324,7 +330,7 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
         let mut keys = vec![false; line.words.len()];
         let mut used = vec![false; line.words.len()];
         // IBANs first: their digit groups could otherwise pass as a card number.
-        let grouped: [(bool, Category, fn(&[Word], &[bool]) -> Vec<std::ops::RangeInclusive<usize>>); 2] =
+        let grouped: [(bool, Category, RunFinder); 2] =
             [(cats.ibans, Category::Iban, iban_hits), (cats.credit_cards, Category::CreditCard, card_hits)];
         for (on, category, find) in grouped {
             if !on {
