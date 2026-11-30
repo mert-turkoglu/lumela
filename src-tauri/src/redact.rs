@@ -104,9 +104,26 @@ fn entropy(s: &str) -> f64 {
     }).sum()
 }
 
+/// A key with a prefix we do not know, or one OCR misread ("gipat-…" for "glpat-…"): up to two
+/// short prefix parts ending in `-` or `_`, then a long random part.
+static PREFIXED_RANDOM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:[A-Za-z0-9]{1,10}[-_]){1,2}([A-Za-z0-9]{16,})$").unwrap());
+
+fn random_part(s: &str) -> bool {
+    s.chars().any(|c| c.is_ascii_digit())
+        && s.chars().any(|c| c.is_ascii_uppercase())
+        && s.chars().any(|c| c.is_ascii_lowercase())
+        && entropy(s) >= 3.5
+}
+
 fn is_api_key(text: &str) -> bool {
     let t = token(text);
     if KEY_PREFIX.is_match(t) {
+        return true;
+    }
+    if let Some(c) = PREFIXED_RANDOM.captures(t)
+        && random_part(&c[1])
+    {
         return true;
     }
     // Long random-looking tokens: letters and digits mixed, high entropy, no spaces.
@@ -283,10 +300,36 @@ fn with_adjacent_pieces(words: &[Word], k: usize) -> Vec<usize> {
 }
 
 /// True when `b`, the first word of a line, sits right under the line that ends with `a`
-/// and starts further left: what a key looks like when it wraps.
+/// and starts further left: what a key looks like when it wraps. Boxes of digits are only as
+/// tall as the digits, so the gap to the next line can be well over one box height.
 fn wraps_onto(a: &Word, b: &Word) -> bool {
+    let h = a.h.max(b.h);
     let gap = b.y - (a.y + a.h);
-    b.y > a.y && gap >= -a.h * 0.2 && gap <= a.h && b.x < a.x
+    b.y > a.y && gap >= -h * 0.2 && gap <= h * 1.5 && b.x < a.x
+}
+
+/// An email address OCR split into touching pieces ("ops@examp", "le.", "org"): the index of
+/// the last piece, when `words[k]` has the `@` and joining it with the next one or two pieces,
+/// each right against the one before, makes a whole address.
+fn email_pieces(words: &[Word], k: usize, used: &[bool]) -> Option<usize> {
+    static WHOLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("^(?:{})$", EMAIL.as_str())).unwrap());
+    if !words[k].text.contains('@') || WHOLE.is_match(token(&words[k].text)) {
+        return None;
+    }
+    let mut joined = words[k].text.clone();
+    for j in k + 1..words.len().min(k + 3) {
+        let (prev, next) = (&words[j - 1], &words[j]);
+        // Measured against the first piece too: a piece can be as small as its full stop.
+        if used[j] || next.x - (prev.x + prev.w) > 0.35 * words[k].h.max(prev.h).max(next.h) {
+            return None;
+        }
+        joined.push_str(&next.text);
+        let t = token(&joined).trim_end_matches('.');
+        if WHOLE.is_match(t.rsplit(['=', ':']).next().unwrap_or(t)) {
+            return Some(j);
+        }
+    }
+    None
 }
 
 /// The custom word list as words, cleaned like the OCR words ("Acme Corp." is `["acme", "corp"]`),
@@ -347,12 +390,15 @@ fn latin_lookalike(c: char) -> Option<char> {
         'Ѕ' => 'S', 'Т' | 'Τ' => 'T', 'Х' | 'Χ' => 'X', 'У' | 'Υ' => 'Y', 'Ζ' => 'Z',
         'а' => 'a', 'с' => 'c', 'е' => 'e', 'һ' => 'h', 'і' => 'i', 'ј' => 'j', 'о' | 'ο' => 'o', 'р' | 'ρ' => 'p',
         'ѕ' => 's', 'х' => 'x', 'у' => 'y', 'ν' => 'v',
+        // Dashes OCR reads in place of a hyphen ("sk—ant—api03").
+        '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
         _ => return None,
     })
 }
 
 /// OCR engines sometimes read a Latin letter inside a key as its Cyrillic or Greek twin
-/// ("B7nP4wRt5YсЕ6uHs"), which would hide the key from the ASCII-only checks. Words that
+/// ("B7nP4wRt5YсЕ6uHs"), or a hyphen as a dash, which would hide the key from the
+/// ASCII-only checks. Words that
 /// mix such letters with ASCII letters or digits are read as Latin; words written wholly in
 /// another script are left alone.
 fn fold_lookalikes(text: &str) -> Option<String> {
@@ -415,6 +461,14 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
         for k in 0..line.words.len() {
             let w = &line.words[k];
             if used[k] {
+                continue;
+            }
+            let email_end = if cats.emails { email_pieces(&line.words, k, used) } else { None };
+            if let Some(end) = email_end
+                && end > k
+            {
+                used[k..=end].fill(true);
+                hits.push(hit(Category::Email, &line.words[k..=end].iter().collect::<Vec<_>>()));
                 continue;
             }
             let category = if cats.emails && EMAIL.is_match(&w.text) {
@@ -633,6 +687,51 @@ mod tests {
     }
 
     #[test]
+    fn key_with_dashes_read_for_hyphens_is_found() {
+        assert_eq!(cats_found(&["ANTHROPIC_API_KEY=sk\u{2014}ant\u{2014}api03-Qx7Wd2Lm9Rt4Kp8Vb3Nz"]), vec![Category::ApiKey]);
+        assert_eq!(cats_found(&["sk\u{2013}live\u{2013}9fJ2kLm8QpRt5vXz1aBc"]), vec![Category::ApiKey]);
+        // A dash between words is not touched.
+        assert_eq!(fold_lookalikes("\u{2014}"), None);
+    }
+
+    #[test]
+    fn key_with_an_unknown_or_misread_prefix_is_found() {
+        assert_eq!(cats_found(&["Token:", "gipat-Wd9Lm4Rt8Kp6Hc5Qx2Vb"]), vec![Category::ApiKey]);
+        assert_eq!(cats_found(&["acme_live_Q7xWd2Lm9Rt4Kp8V"]), vec![Category::ApiKey]);
+        // Identifiers with a long but ordinary tail are not keys.
+        for w in ["user_profile_settings", "react-dom_development", "build-2026_11_30T10", "v1_ABCDEFGHIJKLMNOP"] {
+            assert!(cats_found(&[w]).is_empty(), "{w}");
+        }
+    }
+
+    #[test]
+    fn email_split_into_touching_pieces_is_one_box() {
+        let mut l = line(&["ALERT_EMAIL=ops@examp", "le.", "org", "today"]);
+        // OCR pieces right against each other; "today" is a real word apart.
+        l.words[1].x = l.words[0].x + l.words[0].w + 2.0;
+        l.words[2].x = l.words[1].x + l.words[1].w + 3.0;
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].category, Category::Email);
+        assert!(covers(&hits[0], &l.words[0]) && covers(&hits[0], &l.words[2]) && !covers(&hits[0], &l.words[3]));
+        // Words with real spaces between them are not joined into an address.
+        assert!(cats_found(&["write", "to", "ops@", "example", "org"]).is_empty());
+    }
+
+    #[test]
+    fn wrapped_iban_with_short_digit_boxes_is_covered() {
+        // Digit boxes are short: the next line is more than one box height below.
+        let a = line(&["IBAN", "DE89", "3704", "0044", "0532", "0"]);
+        let mut b = next_line(&a, &["130", "00", "by", "Friday."]);
+        for w in &mut b.words {
+            w.y = a.words[0].y + a.words[0].h + 25.0;
+        }
+        let hits = detect(&OcrResult { lines: vec![a.clone(), b.clone()] }, Categories::default());
+        assert!(hits.iter().any(|h| h.category == Category::Iban && covers(h, &a.words[1])), "{hits:?}");
+        assert!(hits.iter().any(|h| h.category == Category::Iban && covers(h, &b.words[1])), "{hits:?}");
+    }
+
+    #[test]
     fn words_in_another_script_are_left_alone() {
         assert_eq!(fold_lookalikes("Сервер"), None);
         assert_eq!(fold_lookalikes("Ελλάδα"), None);
@@ -725,10 +824,10 @@ mod tests {
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     #[test]
     fn platform_ocr_finds_all_categories_in_fixture() {
-        use crate::ocr::engine;
+        use crate::ocr::recognize;
         let lang = if cfg!(target_os = "linux") { "eng" } else { "en-US" };
         let img = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/sensitive.png")).unwrap().to_rgba8();
-        let ocr = engine().recognize(&img, Some(lang)).or_else(|_| engine().recognize(&img, None)).unwrap();
+        let ocr = recognize(&img, Some(lang)).or_else(|_| recognize(&img, None)).unwrap();
         let mut found: Vec<Category> = detect(&ocr, Categories::default()).into_iter().map(|h| h.category).collect();
         found.sort_by_key(|c| *c as u8);
         found.dedup();
@@ -744,10 +843,10 @@ mod tests {
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     #[test]
     fn platform_ocr_covers_wrapped_keys_in_fixture() {
-        use crate::ocr::engine;
+        use crate::ocr::recognize;
         let lang = if cfg!(target_os = "linux") { "eng" } else { "en-US" };
         let img = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/wrapped-key.png")).unwrap().to_rgba8();
-        let ocr = engine().recognize(&img, Some(lang)).or_else(|_| engine().recognize(&img, None)).unwrap();
+        let ocr = recognize(&img, Some(lang)).or_else(|_| recognize(&img, None)).unwrap();
         let hits = detect(&ocr, Categories::default());
         let lines: Vec<&String> = ocr.lines.iter().map(|l| &l.text).collect();
         // Each piece of both keys, on both lines, must be under an API key box.
@@ -764,58 +863,103 @@ mod tests {
         }
     }
 
-    /// Synthetic screenshots from scripts/redact-fixtures.mjs (small text, dark theme, scaled
-    /// displays, text cut off at the edge, wrapped values) read by the real platform OCR engine:
-    /// every piece listed in cases.json must be under a box of its category. All failures are
-    /// listed together, with what OCR read, so one run shows everything a platform misses.
+    /// Synthetic screenshots from scripts/redact-fixtures.mjs (small text, dark and mixed
+    /// themes, scaled displays, text cut off at the edge, wrapped values), read the way the app
+    /// reads them (`ocr::recognize`). Every secret's pixels must end up under boxes of its
+    /// category, however the engine spells the text. All misses are listed together, with
+    /// what OCR read. Set LUMELA_TEST_TESSERACT=1 to also run tesseract on macOS or Windows.
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     #[test]
     fn platform_ocr_covers_secrets_in_synthetic_screenshots() {
-        use crate::ocr::engine;
+        use crate::ocr::{engine, recognize_with, OcrEngine, UPSCALE_SMALL};
+        use std::collections::BTreeMap;
 
         #[derive(Deserialize)]
-        struct Piece {
-            text: String,
+        struct Secret {
             category: Category,
+            text: String,
+            /// x, y, width, height in image pixels; one per line the secret is drawn on.
+            rects: Vec<[f32; 4]>,
         }
         #[derive(Deserialize)]
         struct Case {
             file: String,
             about: String,
-            pieces: Vec<Piece>,
+            secrets: Vec<Secret>,
+            /// Engine name to why it still misses this case.
+            #[serde(default)]
+            known_misses: BTreeMap<String, String>,
+        }
+
+        let platform = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "vision" } else { "tesseract" };
+        let mut engines: Vec<(&str, Box<dyn OcrEngine + Send>, bool, &str)> =
+            vec![(platform, engine(), UPSCALE_SMALL, if platform == "tesseract" { "eng" } else { "en-US" })];
+        if platform != "tesseract" && std::env::var_os("LUMELA_TEST_TESSERACT").is_some() {
+            engines.push(("tesseract", crate::ocr::tesseract(), true, "eng"));
         }
 
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/redact");
         let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(format!("{dir}/cases.json")).unwrap()).unwrap();
         assert!(!cases.is_empty());
-        let lang = if cfg!(target_os = "linux") { "eng" } else { "en-US" };
         let mut failures = Vec::new();
-        for case in &cases {
-            let img = image::open(format!("{dir}/{}", case.file)).unwrap().to_rgba8();
-            let ocr = engine().recognize(&img, Some(lang)).or_else(|_| engine().recognize(&img, None)).unwrap();
-            let hits = detect(&ocr, Categories::default());
-            let lines: Vec<&String> = ocr.lines.iter().map(|l| &l.text).collect();
-            for piece in &case.pieces {
-                let words: Vec<&Word> = ocr
-                    .lines
-                    .iter()
-                    .flat_map(|l| &l.words)
-                    .filter(|w| fold_lookalikes(&w.text).unwrap_or_else(|| w.text.clone()).contains(&piece.text))
-                    .collect();
-                if words.is_empty() {
-                    failures.push(format!("{} ({}): OCR did not read {:?}. Lines: {lines:?}", case.file, case.about, piece.text));
-                }
-                for w in words {
-                    if !hits.iter().any(|h| h.category == piece.category && covers(h, w)) {
-                        failures.push(format!(
-                            "{} ({}): {:?} in {:?} is not under a {:?} box. Lines: {lines:?}",
-                            case.file, case.about, piece.text, w.text, piece.category
-                        ));
+        for (name, engine, upscale, lang) in &engines {
+            for case in &cases {
+                let img = image::open(format!("{dir}/{}", case.file)).unwrap().to_rgba8();
+                let ocr = recognize_with(engine.as_ref(), &img, Some(lang), *upscale)
+                    .or_else(|_| recognize_with(engine.as_ref(), &img, None, *upscale))
+                    .unwrap();
+                let hits = detect(&ocr, Categories::default());
+                let mut misses = Vec::new();
+                for secret in &case.secrets {
+                    for &[x, y, w, h] in &secret.rects {
+                        let uncovered = uncovered_width(&hits, secret.category, x, y, w, h);
+                        // Up to about a third of a character at the ends is the engine's box being tight.
+                        if uncovered > 0.35 * h {
+                            misses.push(format!(
+                                "{:?} {:?}: {uncovered:.0} of {w:.0} px uncovered on the line x={x:.0}..{:.0} y={y:.0}, boxes {:?}",
+                                secret.category,
+                                secret.text,
+                                x + w,
+                                hits.iter()
+                                    .filter(|b| b.category == secret.category && b.y <= y + h / 2.0 && y + h / 2.0 <= b.y + b.h)
+                                    .map(|b| (b.x.round(), (b.x + b.w).round()))
+                                    .collect::<Vec<_>>()
+                            ));
+                        }
                     }
+                }
+                if misses.is_empty() {
+                    continue;
+                }
+                let lines: Vec<&String> = ocr.lines.iter().map(|l| &l.text).collect();
+                match case.known_misses.get(*name) {
+                    Some(why) => eprintln!("[{name}] {}: known miss ({why}): {}", case.file, misses.join("; ")),
+                    None => failures.push(format!("[{name}] {} ({}):\n  {}\n  OCR read: {lines:?}", case.file, case.about, misses.join("\n  "))),
                 }
             }
         }
         assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    }
+
+    /// How much of the line from (x, y) of width `w` and height `h`, taken through its middle,
+    /// no box of `category` covers.
+    fn uncovered_width(hits: &[Hit], category: Category, x: f32, y: f32, w: f32, h: f32) -> f32 {
+        let mid = y + h / 2.0;
+        let mut spans: Vec<(f32, f32)> = hits
+            .iter()
+            .filter(|b| b.category == category && b.y <= mid && mid <= b.y + b.h)
+            .map(|b| (b.x.max(x), (b.x + b.w).min(x + w)))
+            .filter(|(a, b)| b > a)
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut covered, mut end) = (0.0, x);
+        for (a, b) in spans {
+            if b > end {
+                covered += b - a.max(end);
+                end = b;
+            }
+        }
+        w - covered
     }
 
     #[test]

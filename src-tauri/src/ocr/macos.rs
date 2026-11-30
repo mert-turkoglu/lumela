@@ -1,15 +1,46 @@
-//! macOS Vision (VNRecognizeTextRequest). Vision returns line boxes; word boxes are
-//! approximated by splitting the line box by character share (objc2-vision does not
-//! bind `boundingBoxForRange:`).
+//! macOS Vision (VNRecognizeTextRequest). Vision returns line boxes; each word's box comes
+//! from `boundingBoxForRange:`, falling back to the line box split by character share.
 
 use std::io::Cursor;
 
 use image::RgbaImage;
 use objc2::AnyThread;
-use objc2_foundation::{NSArray, NSData, NSDictionary, NSString};
-use objc2_vision::{VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNRequestTextRecognitionLevel};
+use objc2_foundation::{NSArray, NSData, NSDictionary, NSRange, NSString};
+use objc2_vision::{
+    VNImageRequestHandler, VNRecognizeTextRequest, VNRecognizedText, VNRequest, VNRequestTextRecognitionLevel,
+};
 
-use super::{split_words, Line, OcrEngine, OcrLanguage, OcrResult};
+use super::{split_words, Line, OcrEngine, OcrLanguage, OcrResult, Word};
+
+/// Word boxes from Vision itself. Splitting the line by character count puts the boxes
+/// off by up to a character on proportional fonts ("API key:" is narrower than its share),
+/// which can leave the first letter of a secret outside its box.
+fn word_boxes(best: &VNRecognizedText, text: &str, line: (f32, f32, f32, f32), iw: f32, ih: f32) -> Vec<Word> {
+    let (lx, ly, lw, lh) = line;
+    let mut out = split_words(text, lx, ly, lw, lh);
+    // UTF-16 offset of each word, which is what NSRange counts.
+    let mut offset = 0usize;
+    let mut k = 0;
+    for part in text.split(' ') {
+        let len = part.encode_utf16().count();
+        if len > 0 {
+            if let Ok(obs) = unsafe { best.boundingBoxForRange_error(NSRange::new(offset, len)) } {
+                let b = unsafe { obs.boundingBox() };
+                let (w, h) = (b.size.width as f32 * iw, b.size.height as f32 * ih);
+                if w > 0.0 && h > 0.0 {
+                    let word = &mut out[k];
+                    word.x = b.origin.x as f32 * iw;
+                    word.w = w;
+                    word.y = ih - b.origin.y as f32 * ih - h;
+                    word.h = h;
+                }
+            }
+            k += 1;
+        }
+        offset += len + 1;
+    }
+    out
+}
 
 pub struct VisionOcr;
 
@@ -45,7 +76,7 @@ impl OcrEngine for VisionOcr {
                 let (x, w) = (b.origin.x as f32 * iw, b.size.width as f32 * iw);
                 let h = b.size.height as f32 * ih;
                 let y = ih - (b.origin.y as f32 * ih) - h;
-                lines.push(Line { words: split_words(&text, x, y, w, h), text });
+                lines.push(Line { words: word_boxes(&best, &text, (x, y, w, h), iw, ih), text });
             }
         }
         Ok(OcrResult { lines })

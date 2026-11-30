@@ -35,7 +35,9 @@ impl OcrEngine for Tesseract {
         if !out.status.success() {
             return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
         }
-        Ok(tsv::parse(&String::from_utf8_lossy(&out.stdout), 30.0))
+        // Keep low-confidence words: random-looking text such as a key gets low confidence
+        // because it is in no dictionary, and dropping it would leave it unredacted.
+        Ok(tsv::parse(&String::from_utf8_lossy(&out.stdout), 0.0))
     }
 
     fn languages(&self) -> Result<Vec<OcrLanguage>, String> {

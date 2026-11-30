@@ -277,7 +277,7 @@ fn ocr_current_blocking(app: &AppHandle, language: &str) -> Result<ocr::OcrResul
         && *cid == id && lang == language {
             return Ok(r.clone());
         }
-    let result = ocr::engine().recognize(&image, Some(language))?;
+    let result = ocr::recognize(&image, Some(language))?;
     *state.ocr_cache.lock().unwrap() = Some((id, language.to_string(), result.clone()));
     Ok(result)
 }

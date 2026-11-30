@@ -2,182 +2,456 @@
   {
     "file": "small-text.png",
     "about": "Small UI text (11px at 100%)",
-    "pieces": [
+    "secrets": [
       {
-        "text": "jane.doe",
-        "category": "email"
+        "category": "email",
+        "text": "jane.doe@example.com",
+        "rects": [
+          [
+            50,
+            17,
+            117,
+            12
+          ]
+        ]
       },
       {
-        "text": "4242",
-        "category": "credit-card"
+        "category": "credit-card",
+        "text": "4242 4242 4242 4242",
+        "rects": [
+          [
+            46,
+            41,
+            107,
+            12
+          ]
+        ]
       },
       {
+        "category": "ip-address",
         "text": "10.24.8.130",
-        "category": "ip-address"
+        "rects": [
+          [
+            67,
+            65,
+            58,
+            12
+          ]
+        ]
       },
       {
-        "text": "9fJ2",
-        "category": "api-key"
+        "category": "api-key",
+        "text": "sk-live-9fJ2kXm8QpRt5vXz7aBc",
+        "rects": [
+          [
+            60,
+            90,
+            160,
+            12
+          ]
+        ]
       },
       {
-        "text": "GB82",
-        "category": "iban"
-      },
-      {
-        "text": "5698",
-        "category": "iban"
+        "category": "iban",
+        "text": "GB82 WEST 1234 5698 7654 32",
+        "rects": [
+          [
+            48,
+            114,
+            159,
+            12
+          ]
+        ]
       }
     ]
   },
   {
     "file": "dark-theme.png",
     "about": "Light text on a dark editor theme, monospace, the newer key formats",
-    "pieces": [
+    "secrets": [
       {
-        "text": "Qx7Wd2",
-        "category": "api-key"
+        "category": "api-key",
+        "text": "sk-ant-api03-Qx7Wd2Lm9Rt4Kp8Vb3Nz",
+        "rects": [
+          [
+            172,
+            41,
+            278,
+            16
+          ]
+        ]
       },
       {
-        "text": "Tq8Lm2",
-        "category": "api-key"
+        "category": "api-key",
+        "text": "hf_Tq8Lm2Xv9Kd4Wp7Rb3Nc6Hz5Jf",
+        "rects": [
+          [
+            96,
+            64,
+            244,
+            16
+          ]
+        ]
       },
       {
-        "text": "Vb3Nz7",
-        "category": "api-key"
+        "category": "api-key",
+        "text": "npm_Vb3Nz7Qx2Wd9Lm4Rt8Kp6Hc5",
+        "rects": [
+          [
+            104,
+            86,
+            236,
+            16
+          ]
+        ]
       },
       {
-        "text": "ops@example",
-        "category": "email"
+        "category": "email",
+        "text": "ops@example.org",
+        "rects": [
+          [
+            121,
+            109,
+            126,
+            16
+          ]
+        ]
       },
       {
+        "category": "ip-address",
         "text": "172.16.4.20",
-        "category": "ip-address"
+        "rects": [
+          [
+            87,
+            131,
+            93,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "mixed-theme.png",
+    "about": "A dark sidebar next to a light page, as in a full-screen capture",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "acme_live_Wd9Lm4Rt8Kp6Hc5Qx2Vb",
+        "rects": [
+          [
+            20,
+            67,
+            241,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "203.0.113.45",
+        "rects": [
+          [
+            103,
+            90,
+            82,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "billing@example.net",
+        "rects": [
+          [
+            482,
+            43,
+            125,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "credit-card",
+        "text": "5555 5555 5555 4444",
+        "rects": [
+          [
+            478,
+            67,
+            136,
+            16
+          ]
+        ]
       }
     ]
   },
   {
     "file": "scale-125.png",
     "about": "UI text on a display scaled to 125%",
-    "pieces": [
+    "secrets": [
       {
-        "text": "jane.doe",
-        "category": "email"
+        "category": "email",
+        "text": "jane.doe@example.com",
+        "rects": [
+          [
+            73,
+            24,
+            173,
+            19
+          ]
+        ]
       },
       {
-        "text": "4242",
-        "category": "credit-card"
+        "category": "credit-card",
+        "text": "4242 4242 4242 4242",
+        "rects": [
+          [
+            69,
+            59,
+            158,
+            19
+          ]
+        ]
       },
       {
+        "category": "ip-address",
         "text": "10.24.8.130",
-        "category": "ip-address"
+        "rects": [
+          [
+            100,
+            95,
+            86,
+            19
+          ]
+        ]
       },
       {
-        "text": "9fJ2",
-        "category": "api-key"
+        "category": "api-key",
+        "text": "sk-live-9fJ2kXm8QpRt5vXz7aBc",
+        "rects": [
+          [
+            88,
+            131,
+            237,
+            19
+          ]
+        ]
       },
       {
-        "text": "GB82",
-        "category": "iban"
-      },
-      {
-        "text": "5698",
-        "category": "iban"
+        "category": "iban",
+        "text": "GB82 WEST 1234 5698 7654 32",
+        "rects": [
+          [
+            71,
+            167,
+            235,
+            19
+          ]
+        ]
       }
     ]
   },
   {
     "file": "scale-150.png",
     "about": "UI text on a display scaled to 150%",
-    "pieces": [
+    "secrets": [
       {
-        "text": "jane.doe",
-        "category": "email"
+        "category": "email",
+        "text": "jane.doe@example.com",
+        "rects": [
+          [
+            88,
+            29,
+            208,
+            23
+          ]
+        ]
       },
       {
-        "text": "4242",
-        "category": "credit-card"
+        "category": "credit-card",
+        "text": "4242 4242 4242 4242",
+        "rects": [
+          [
+            82,
+            71,
+            190,
+            23
+          ]
+        ]
       },
       {
+        "category": "ip-address",
         "text": "10.24.8.130",
-        "category": "ip-address"
+        "rects": [
+          [
+            120,
+            114,
+            103,
+            23
+          ]
+        ]
       },
       {
-        "text": "9fJ2",
-        "category": "api-key"
+        "category": "api-key",
+        "text": "sk-live-9fJ2kXm8QpRt5vXz7aBc",
+        "rects": [
+          [
+            106,
+            157,
+            284,
+            23
+          ]
+        ]
       },
       {
-        "text": "GB82",
-        "category": "iban"
-      },
-      {
-        "text": "5698",
-        "category": "iban"
+        "category": "iban",
+        "text": "GB82 WEST 1234 5698 7654 32",
+        "rects": [
+          [
+            85,
+            200,
+            283,
+            23
+          ]
+        ]
       }
     ]
   },
   {
     "file": "scale-200.png",
     "about": "UI text on a display scaled to 200%",
-    "pieces": [
+    "secrets": [
       {
-        "text": "jane.doe",
-        "category": "email"
+        "category": "email",
+        "text": "jane.doe@example.com",
+        "rects": [
+          [
+            117,
+            38,
+            278,
+            30
+          ]
+        ]
       },
       {
-        "text": "4242",
-        "category": "credit-card"
+        "category": "credit-card",
+        "text": "4242 4242 4242 4242",
+        "rects": [
+          [
+            110,
+            95,
+            253,
+            30
+          ]
+        ]
       },
       {
+        "category": "ip-address",
         "text": "10.24.8.130",
-        "category": "ip-address"
+        "rects": [
+          [
+            159,
+            152,
+            137,
+            30
+          ]
+        ]
       },
       {
-        "text": "9fJ2",
-        "category": "api-key"
+        "category": "api-key",
+        "text": "sk-live-9fJ2kXm8QpRt5vXz7aBc",
+        "rects": [
+          [
+            142,
+            210,
+            379,
+            30
+          ]
+        ]
       },
       {
-        "text": "GB82",
-        "category": "iban"
-      },
-      {
-        "text": "5698",
-        "category": "iban"
+        "category": "iban",
+        "text": "GB82 WEST 1234 5698 7654 32",
+        "rects": [
+          [
+            114,
+            267,
+            377,
+            30
+          ]
+        ]
       }
     ]
   },
   {
     "file": "cut-off.png",
     "about": "Values cut off at the right edge of the capture; what is visible is still enough to recognise",
-    "pieces": [
+    "secrets": [
       {
-        "text": "9fJ2",
-        "category": "api-key"
+        "category": "api-key",
+        "text": "sk-live-9fJ2kXm8QpRt5vXz7aBcQ3Wd",
+        "rects": [
+          [
+            82,
+            23,
+            218,
+            17
+          ]
+        ]
       },
       {
-        "text": "Rt5v",
-        "category": "api-key"
+        "category": "api-key",
+        "text": "ghp_Rt5vXz7aBc9fJ2kXm8QpLw4Nd6Hs",
+        "rects": [
+          [
+            71,
+            56,
+            229,
+            17
+          ]
+        ]
       }
     ]
   },
   {
     "file": "wrapped.png",
     "about": "A narrow column where an IBAN and a key wrap onto the next line",
-    "pieces": [
+    "secrets": [
       {
-        "text": "DE89",
-        "category": "iban"
+        "category": "iban",
+        "text": "DE89 3704 0044 0532 0130 00",
+        "rects": [
+          [
+            106,
+            18,
+            162,
+            17
+          ],
+          [
+            20,
+            41,
+            46,
+            17
+          ]
+        ]
       },
       {
-        "text": "0532",
-        "category": "iban"
-      },
-      {
-        "text": "a8F3",
-        "category": "api-key"
-      },
-      {
-        "text": "uHs",
-        "category": "api-key"
+        "category": "api-key",
+        "text": "a8F3kQ9zTm2Xv7TqB7nP4wRt5YcE6uHs",
+        "rects": [
+          [
+            68,
+            75,
+            197,
+            17
+          ],
+          [
+            20,
+            98,
+            85,
+            17
+          ]
+        ]
       }
     ]
   }

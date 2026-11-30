@@ -1,7 +1,8 @@
 // Renders the synthetic screenshots used by the auto redact OCR tests into
-// src-tauri/tests/fixtures/redact/, with cases.json saying which pieces of text each one
-// must have covered. Every secret here is made up (public example IBANs, test card numbers,
-// keys typed by hand), never a real one.
+// src-tauri/tests/fixtures/redact/, with cases.json giving, for every secret in each one,
+// its category and the pixel boxes it occupies. The test checks those pixels end up under
+// a box of that category, however the OCR engine happens to spell the text. Every secret
+// here is made up (public example IBANs, test card numbers, keys typed by hand).
 //
 // The PNGs are committed, so this only needs running when a case changes:
 //   node scripts/redact-fixtures.mjs
@@ -29,16 +30,15 @@ const rows = (items, { size = 15, bg = "#ffffff", fg = "#1f2328", label = "#5760
     </div>
   </body>`;
 
+/** Marks a secret: the generator records where it is drawn. */
+const S = (category, text) => `<span data-secret="${category}">${text}</span>`;
+
 const UI_ROWS = [
-  ["Email:", "jane.doe@example.com"],
-  ["Card:", "4242 4242 4242 4242"],
-  ["Server IP:", "10.24.8.130"],
-  ["API key:", "sk-live-9fJ2kXm8QpRt5vXz7aBc"],
-  ["IBAN:", "GB82 WEST 1234 5698 7654 32"],
-];
-const UI_PIECES = [
-  ["jane.doe", "email"], ["4242", "credit-card"], ["10.24.8.130", "ip-address"], ["9fJ2", "api-key"],
-  ["GB82", "iban"], ["5698", "iban"],
+  ["Email:", S("email", "jane.doe@example.com")],
+  ["Card:", S("credit-card", "4242 4242 4242 4242")],
+  ["Server IP:", S("ip-address", "10.24.8.130")],
+  ["API key:", S("api-key", "sk-live-9fJ2kXm8QpRt5vXz7aBc")],
+  ["IBAN:", S("iban", "GB82 WEST 1234 5698 7654 32")],
 ];
 
 const cases = [
@@ -46,7 +46,6 @@ const cases = [
     file: "small-text.png",
     about: "Small UI text (11px at 100%)",
     html: rows(UI_ROWS, { size: 11 }),
-    pieces: UI_PIECES,
   },
   {
     file: "dark-theme.png",
@@ -54,61 +53,88 @@ const cases = [
     html: `<body style="margin:0;background:#1e1e1e">
       <pre style="font:14px/1.6 ${MONO_FONT};color:#d4d4d4;padding:16px 20px;margin:0;width:820px">` + [
         `<span style="color:#6a9955"># .env (example values)</span>`,
-        `<span style="color:#9cdcfe">ANTHROPIC_API_KEY</span>=sk-ant-api03-Qx7Wd2Lm9Rt4Kp8Vb3Nz`,
-        `<span style="color:#9cdcfe">HF_TOKEN</span>=hf_Tq8Lm2Xv9Kd4Wp7Rb3Nc6Hz5Jf`,
-        `<span style="color:#9cdcfe">NPM_TOKEN</span>=npm_Vb3Nz7Qx2Wd9Lm4Rt8Kp6Hc5`,
-        `<span style="color:#9cdcfe">ALERT_EMAIL</span>=ops@example.org`,
-        `<span style="color:#9cdcfe">DB_HOST</span>=172.16.4.20`,
+        `<span style="color:#9cdcfe">ANTHROPIC_API_KEY</span>=${S("api-key", "sk-ant-api03-Qx7Wd2Lm9Rt4Kp8Vb3Nz")}`,
+        `<span style="color:#9cdcfe">HF_TOKEN</span>=${S("api-key", "hf_Tq8Lm2Xv9Kd4Wp7Rb3Nc6Hz5Jf")}`,
+        `<span style="color:#9cdcfe">NPM_TOKEN</span>=${S("api-key", "npm_Vb3Nz7Qx2Wd9Lm4Rt8Kp6Hc5")}`,
+        `<span style="color:#9cdcfe">ALERT_EMAIL</span>=${S("email", "ops@example.org")}`,
+        `<span style="color:#9cdcfe">DB_HOST</span>=${S("ip-address", "172.16.4.20")}`,
       ].join("\n") + `</pre></body>`,
-    pieces: [["Qx7Wd2", "api-key"], ["Tq8Lm2", "api-key"], ["Vb3Nz7", "api-key"], ["ops@example", "email"], ["172.16.4.20", "ip-address"]],
+  },
+  {
+    file: "mixed-theme.png",
+    about: "A dark sidebar next to a light page, as in a full-screen capture",
+    html: `<body style="margin:0;background:#fff">
+      <div style="display:flex;width:900px;font:14px/1.7 ${UI_FONT}">
+        <div style="background:#252526;color:#cccccc;padding:16px 20px;width:380px">
+          <div>Deploy settings</div>
+          <div>Token (made-up provider): ${S("api-key", "acme_live_Wd9Lm4Rt8Kp6Hc5Qx2Vb")}</div>
+          <div>Webhook IP: ${S("ip-address", "203.0.113.45")}</div>
+        </div>
+        <div style="color:#1f2328;padding:16px 20px">
+          <div>Billing contact</div>
+          <div>Email: ${S("email", "billing@example.net")}</div>
+          <div>Card: ${S("credit-card", "5555 5555 5555 4444")}</div>
+        </div>
+      </div></body>`,
   },
   ...[1.25, 1.5, 2].map((scale) => ({
     file: `scale-${Math.round(scale * 100)}.png`,
     about: `UI text on a display scaled to ${scale * 100}%`,
     html: rows(UI_ROWS, { size: 13 }),
     scale,
-    pieces: UI_PIECES,
   })),
   {
     file: "cut-off.png",
     about: "Values cut off at the right edge of the capture; what is visible is still enough to recognise",
     // The capture is narrower than the text: the last characters of each value are outside it.
     html: rows([
-      ["API key:", "sk-live-9fJ2kXm8QpRt5vXz7aBcQ3Wd"],
-      ["Token:", "ghp_Rt5vXz7aBc9fJ2kXm8QpLw4Nd6Hs"],
+      ["API key:", S("api-key", "sk-live-9fJ2kXm8QpRt5vXz7aBcQ3Wd")],
+      ["Token:", S("api-key", "ghp_Rt5vXz7aBc9fJ2kXm8QpLw4Nd6Hs")],
     ], { size: 15, width: 900 }),
     clip: { width: 300 },
-    pieces: [["9fJ2", "api-key"], ["Rt5v", "api-key"]],
   },
   {
     file: "wrapped.png",
     about: "A narrow column where an IBAN and a key wrap onto the next line",
     html: `<body style="margin:0;background:#fff">
       <div style="font:15px/1.5 ${UI_FONT};color:#1f2328;padding:16px 20px;width:250px;word-break:break-all">
-        <p style="margin:0 0 12px">Pay to IBAN DE89 3704 0044 0532 0130 00 by Friday.</p>
-        <p style="margin:0">Token: a8F3kQ9zTm2Xv7TqB7nP4wRt5YcE6uHs</p>
+        <p style="margin:0 0 12px">Pay to IBAN ${S("iban", "DE89 3704 0044 0532 0130 00")} by Friday.</p>
+        <p style="margin:0">Token: ${S("api-key", "a8F3kQ9zTm2Xv7TqB7nP4wRt5YcE6uHs")}</p>
       </div></body>`,
-    pieces: [["DE89", "iban"], ["0532", "iban"], ["a8F3", "api-key"], ["uHs", "api-key"]],
   },
 ];
 
 const browser = await chromium.launch({ executablePath, headless: true });
+const manifest = [];
 for (const c of cases) {
-  const page = await browser.newPage({ deviceScaleFactor: c.scale ?? 1, viewport: { width: 1000, height: 400 } });
+  const scale = c.scale ?? 1;
+  const page = await browser.newPage({ deviceScaleFactor: scale, viewport: { width: 1000, height: 400 } });
   await page.setContent(c.html);
-  const box = await page.evaluate(() => {
-    const el = document.body.firstElementChild;
-    const r = el.getBoundingClientRect();
-    return { x: 0, y: 0, width: Math.ceil(r.right), height: Math.ceil(r.bottom) };
+  const { box, secrets } = await page.evaluate(() => {
+    const r = document.body.firstElementChild.getBoundingClientRect();
+    const secrets = [...document.querySelectorAll("[data-secret]")].map((el) => ({
+      category: el.dataset.secret,
+      text: el.textContent,
+      // One box per line the secret is drawn on.
+      rects: [...el.getClientRects()].map((q) => [q.x, q.y, q.width, q.height]),
+    }));
+    return { box: { x: 0, y: 0, width: Math.ceil(r.right), height: Math.ceil(r.bottom) }, secrets };
   });
-  await page.screenshot({ path: join(out, c.file), clip: { ...box, ...c.clip } });
+  const clip = { ...box, ...c.clip };
+  await page.screenshot({ path: join(out, c.file), clip });
   await page.close();
+  // Boxes in image pixels, cut to the captured area.
+  const px = (v) => Math.round(v * scale);
+  for (const s of secrets) {
+    s.rects = s.rects
+      .map(([x, y, w, h]) => [Math.max(x, clip.x), Math.max(y, clip.y), Math.min(x + w, clip.x + clip.width), Math.min(y + h, clip.y + clip.height)])
+      .filter(([x0, y0, x1, y1]) => x1 - x0 > 1 && y1 - y0 > 1)
+      .map(([x0, y0, x1, y1]) => [px(x0 - clip.x), px(y0 - clip.y), px(x1 - x0), px(y1 - y0)]);
+  }
+  manifest.push({ file: c.file, about: c.about, secrets });
   console.log("wrote", c.file);
 }
 await browser.close();
 
-writeFileSync(
-  join(out, "cases.json"),
-  JSON.stringify(cases.map(({ file, about, pieces }) => ({ file, about, pieces: pieces.map(([text, category]) => ({ text, category })) })), null, 2) + "\n",
-);
+writeFileSync(join(out, "cases.json"), JSON.stringify(manifest, null, 2) + "\n");
 console.log("wrote cases.json");

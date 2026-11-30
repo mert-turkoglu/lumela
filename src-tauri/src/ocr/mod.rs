@@ -8,7 +8,8 @@ use serde::Serialize;
 mod windows;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(target_os = "linux")]
+// Also built for tests elsewhere, so tesseract can be tried on any OS (LUMELA_TEST_TESSERACT=1).
+#[cfg(any(target_os = "linux", test))]
 mod linux;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod tsv;
@@ -81,6 +82,89 @@ pub fn engine() -> Box<dyn OcrEngine + Send> {
     Box::new(Unsupported)
 }
 
+/// Engines that read small text much better when it is drawn larger. Vision copes on its own.
+pub(crate) const UPSCALE_SMALL: bool = cfg!(not(target_os = "macos"));
+/// Images up to this size (longest side) are doubled for those engines; past it the text is
+/// usually large enough already, and the engine would take long on the bigger image.
+const UPSCALE_MAX_SIDE: u32 = 1600;
+/// Share of dark pixels from which light-on-dark text gets its own pass on the inverted image.
+const DARK_SHARE: f32 = 0.15;
+
+/// Text recognition as the app runs it: the platform engine, helped with what engines miss
+/// most. Small images are enlarged on engines that need it, and when a good part of the image
+/// is dark (dark themes, a dark sidebar), the inverted image is read too and the lines found
+/// only there are added: some engines barely read light text on a dark background.
+pub fn recognize(image: &RgbaImage, language: Option<&str>) -> Result<OcrResult, String> {
+    recognize_with(engine().as_ref(), image, language, UPSCALE_SMALL)
+}
+
+pub(crate) fn recognize_with(
+    engine: &dyn OcrEngine,
+    image: &RgbaImage,
+    language: Option<&str>,
+    upscale_small: bool,
+) -> Result<OcrResult, String> {
+    let factor = if upscale_small && image.width().max(image.height()) <= UPSCALE_MAX_SIDE { 2 } else { 1 };
+    let big;
+    let img = if factor > 1 {
+        big = image::imageops::resize(
+            image,
+            image.width() * factor,
+            image.height() * factor,
+            image::imageops::FilterType::CatmullRom,
+        );
+        &big
+    } else {
+        image
+    };
+    let mut result = engine.recognize(img, language)?;
+    if dark_share(img) >= DARK_SHARE {
+        let mut inv = img.clone();
+        image::imageops::invert(&mut inv);
+        add_new_lines(&mut result, engine.recognize(&inv, language)?);
+    }
+    Ok(result.scaled(1.0 / factor as f32))
+}
+
+/// Share of pixels darker than mid grey, from a sample of the image.
+fn dark_share(image: &RgbaImage) -> f32 {
+    let (mut dark, mut total) = (0u32, 0u32);
+    for p in image.pixels().step_by(7) {
+        let [r, g, b, _] = p.0;
+        let lum = 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32;
+        total += 1;
+        if lum < 110.0 {
+            dark += 1;
+        }
+    }
+    if total == 0 { 0.0 } else { dark as f32 / total as f32 }
+}
+
+fn overlaps(a: &Word, b: &Word) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// Adds the lines of `extra` that no word of `base` overlaps, each after the last line of
+/// `base` that starts above it, so lines stay in reading order for text that wraps.
+fn add_new_lines(base: &mut OcrResult, extra: OcrResult) {
+    let top = |l: &Line| l.words.iter().map(|w| w.y).fold(f32::MAX, f32::min);
+    for line in extra.lines {
+        let seen = line.words.iter().any(|w| base.lines.iter().flat_map(|l| &l.words).any(|b| overlaps(w, b)));
+        if line.words.is_empty() || seen {
+            continue;
+        }
+        let y = top(&line);
+        let at = base.lines.iter().rposition(|l| top(l) <= y).map_or(0, |i| i + 1);
+        base.lines.insert(at, line);
+    }
+}
+
+/// tesseract, for trying it in tests on any OS.
+#[cfg(test)]
+pub(crate) fn tesseract() -> Box<dyn OcrEngine + Send> {
+    Box::new(linux::Tesseract)
+}
+
 /// Downscales so the longest side is at most `max`; returns the image and the factor
 /// to multiply boxes by to get back to the original size. Used by engines with an
 /// input size limit (Windows.Media.Ocr).
@@ -139,6 +223,62 @@ mod tests {
         let (out, f) = fit_for_engine(&img, 2000);
         assert_eq!((out.width(), out.height()), (2000, 500));
         assert_eq!(f, 2.0);
+    }
+
+    fn word(text: &str, x: f32, y: f32) -> Word {
+        Word { text: text.into(), x, y, w: 40.0, h: 10.0 }
+    }
+    fn line_of(words: Vec<Word>) -> Line {
+        Line { text: words.iter().map(|w| w.text.clone()).collect::<Vec<_>>().join(" "), words }
+    }
+
+    #[test]
+    fn lines_found_only_on_the_inverted_image_are_added_in_order() {
+        let mut base = OcrResult { lines: vec![line_of(vec![word("top", 0.0, 0.0)]), line_of(vec![word("bottom", 0.0, 100.0)])] };
+        let extra = OcrResult {
+            lines: vec![
+                line_of(vec![word("top-again", 5.0, 2.0)]),
+                line_of(vec![word("middle", 300.0, 50.0)]),
+            ],
+        };
+        add_new_lines(&mut base, extra);
+        let texts: Vec<&str> = base.lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, vec!["top", "middle", "bottom"]);
+    }
+
+    /// Records what it was given and answers with a fixed result.
+    struct Fake {
+        seen: std::sync::Mutex<Vec<(u32, u32, u8)>>,
+    }
+    impl OcrEngine for Fake {
+        fn recognize(&self, image: &RgbaImage, _: Option<&str>) -> Result<OcrResult, String> {
+            self.seen.lock().unwrap().push((image.width(), image.height(), image.get_pixel(0, 0).0[0]));
+            Ok(OcrResult { lines: vec![line_of(vec![word("w", 20.0, 20.0)])] })
+        }
+        fn languages(&self) -> Result<Vec<OcrLanguage>, String> {
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn small_images_are_enlarged_and_boxes_scaled_back() {
+        let fake = Fake { seen: Default::default() };
+        let light = RgbaImage::from_pixel(100, 50, image::Rgba([250, 250, 250, 255]));
+        let r = recognize_with(&fake, &light, None, true).unwrap();
+        assert_eq!(*fake.seen.lock().unwrap(), vec![(200, 100, 250)]);
+        assert_eq!(r.lines[0].words[0], Word { text: "w".into(), x: 10.0, y: 10.0, w: 20.0, h: 5.0 });
+        let big = RgbaImage::from_pixel(2000, 50, image::Rgba([250, 250, 250, 255]));
+        recognize_with(&fake, &big, None, true).unwrap();
+        recognize_with(&fake, &light, None, false).unwrap();
+        assert_eq!(fake.seen.lock().unwrap()[1..], [(2000, 50, 250), (100, 50, 250)]);
+    }
+
+    #[test]
+    fn dark_images_are_also_read_inverted() {
+        let fake = Fake { seen: Default::default() };
+        let dark = RgbaImage::from_pixel(100, 50, image::Rgba([30, 30, 30, 255]));
+        recognize_with(&fake, &dark, None, false).unwrap();
+        assert_eq!(*fake.seen.lock().unwrap(), vec![(100, 50, 30), (100, 50, 225)]);
     }
 
     #[test]
