@@ -911,15 +911,15 @@ mod tests {
             text: String,
             /// x, y, width, height in image pixels; one per line the secret is drawn on.
             rects: Vec<[f32; 4]>,
+            /// Engine name to why it still misses this secret.
+            #[serde(default)]
+            known_misses: BTreeMap<String, String>,
         }
         #[derive(Deserialize)]
         struct Case {
             file: String,
             about: String,
             secrets: Vec<Secret>,
-            /// Engine name to why it still misses this case.
-            #[serde(default)]
-            known_misses: BTreeMap<String, String>,
         }
 
         let platform = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "vision" } else { "tesseract" };
@@ -946,6 +946,10 @@ mod tests {
                         let uncovered = uncovered_width(&hits, secret.category, x, y, w, h);
                         // Up to about a third of a character at the ends is the engine's box being tight.
                         if uncovered > 0.35 * h {
+                            if let Some(why) = secret.known_misses.get(*name) {
+                                eprintln!("[{name}] {}: known miss for {:?} ({why})", case.file, secret.text);
+                                continue;
+                            }
                             misses.push(format!(
                                 "{:?} {:?}: {uncovered:.0} of {w:.0} px uncovered on the line x={x:.0}..{:.0} y={y:.0}, boxes {:?}",
                                 secret.category,
@@ -963,62 +967,10 @@ mod tests {
                     continue;
                 }
                 let lines: Vec<&String> = ocr.lines.iter().map(|l| &l.text).collect();
-                match case.known_misses.get(*name) {
-                    Some(why) => eprintln!("[{name}] {}: known miss ({why}): {}", case.file, misses.join("; ")),
-                    None => failures.push(format!("[{name}] {} ({}):\n  {}\n  OCR read: {lines:?}", case.file, case.about, misses.join("\n  "))),
-                }
+                failures.push(format!("[{name}] {} ({}):\n  {}\n  OCR read: {lines:?}", case.file, case.about, misses.join("\n  ")));
             }
         }
         assert!(failures.is_empty(), "\n{}", failures.join("\n"));
-    }
-
-    /// TEMPORARY: prints what the platform engine reads from dark-theme.png under several
-    /// preparations, to choose one for Windows. Never fails.
-    #[cfg(windows)]
-    #[test]
-    fn probe_dark_theme_variants() {
-        use crate::ocr::engine;
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/redact");
-        let img = image::open(format!("{dir}/dark-theme.png")).unwrap().to_rgba8();
-        let e = engine();
-        let gray = |src: &image::RgbaImage, invert: bool, stretch: bool| {
-            let mut out = src.clone();
-            for p in out.pixels_mut() {
-                let [r, g, b, a] = p.0;
-                let mut l = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) as u8;
-                if invert { l = 255 - l; }
-                if stretch { l = if l < 128 { (l as f32 * 0.4) as u8 } else { 255 - ((255 - l) as f32 * 0.4) as u8 }; }
-                p.0 = [l, l, l, a];
-            }
-            out
-        };
-        let up = |src: &image::RgbaImage, f: u32| image::imageops::resize(src, src.width() * f, src.height() * f, image::imageops::FilterType::CatmullRom);
-        let mut inv = img.clone();
-        image::imageops::invert(&mut inv);
-        // The ANTHROPIC line alone (y 41..57 at x 20..450), with and without a margin.
-        let line = image::imageops::crop_imm(&inv, 10, 34, 450, 30).to_image();
-        let pad = |src: &image::RgbaImage, m: u32| {
-            let mut out = image::RgbaImage::from_pixel(src.width() + 2 * m, src.height() + 2 * m, *src.get_pixel(0, 0));
-            image::imageops::overlay(&mut out, src, m as i64, m as i64);
-            out
-        };
-        let resize = |src: &image::RgbaImage, f: f32| image::imageops::resize(src, (src.width() as f32 * f) as u32, (src.height() as f32 * f) as u32, image::imageops::FilterType::CatmullRom);
-        let variants: Vec<(&str, image::RgbaImage)> = vec![
-            ("line", line.clone()),
-            ("line x1.5", resize(&line, 1.5)),
-            ("line x2", resize(&line, 2.0)),
-            ("line pad40", pad(&line, 40)),
-            ("line pad40 x2", resize(&pad(&line, 40), 2.0)),
-            ("whole inverted x1.5", resize(&inv, 1.5)),
-            ("whole inverted x2.5", resize(&inv, 2.5)),
-            ("gray inverted x2", up(&gray(&img, true, false), 2)),
-        ];
-        let mut report = Vec::new();
-        for (name, v) in variants {
-            let r = e.recognize(&v, Some("en-US")).map(|r| r.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>());
-            report.push(format!("PROBE {name}: {r:?}"));
-        }
-        panic!("\n{}", report.join("\n"));
     }
 
     /// How much of the line from (x, y) of width `w` and height `h`, taken through its middle,

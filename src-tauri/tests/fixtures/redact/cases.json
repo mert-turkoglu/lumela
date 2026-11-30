@@ -72,6 +72,9 @@
       {
         "category": "api-key",
         "text": "sk-ant-api03-Qx7Wd2Lm9Rt4Kp8Vb3Nz",
+        "known_misses": {
+          "windows": "Windows.Media.Ocr returns nothing for this KEY=value line, on the image as it is, inverted, grey, enlarged 1.5 to 3 times or cut out on its own"
+        },
         "rects": [
           [
             172,
@@ -84,6 +87,9 @@
       {
         "category": "api-key",
         "text": "hf_Tq8Lm2Xv9Kd4Wp7Rb3Nc6Hz5Jf",
+        "known_misses": {
+          "windows": "Windows.Media.Ocr returns nothing for this KEY=value line, on the image as it is, inverted, grey, enlarged 1.5 to 3 times or cut out on its own"
+        },
         "rects": [
           [
             96,
