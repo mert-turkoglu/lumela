@@ -995,15 +995,23 @@ mod tests {
         let up = |src: &image::RgbaImage, f: u32| image::imageops::resize(src, src.width() * f, src.height() * f, image::imageops::FilterType::CatmullRom);
         let mut inv = img.clone();
         image::imageops::invert(&mut inv);
+        // The ANTHROPIC line alone (y 41..57 at x 20..450), with and without a margin.
+        let line = image::imageops::crop_imm(&inv, 10, 34, 450, 30).to_image();
+        let pad = |src: &image::RgbaImage, m: u32| {
+            let mut out = image::RgbaImage::from_pixel(src.width() + 2 * m, src.height() + 2 * m, *src.get_pixel(0, 0));
+            image::imageops::overlay(&mut out, src, m as i64, m as i64);
+            out
+        };
+        let resize = |src: &image::RgbaImage, f: f32| image::imageops::resize(src, (src.width() as f32 * f) as u32, (src.height() as f32 * f) as u32, image::imageops::FilterType::CatmullRom);
         let variants: Vec<(&str, image::RgbaImage)> = vec![
-            ("plain", img.clone()),
-            ("inverted", inv.clone()),
-            ("inverted x2", up(&inv, 2)),
-            ("inverted x3", up(&inv, 3)),
-            ("gray inverted", gray(&img, true, false)),
+            ("line", line.clone()),
+            ("line x1.5", resize(&line, 1.5)),
+            ("line x2", resize(&line, 2.0)),
+            ("line pad40", pad(&line, 40)),
+            ("line pad40 x2", resize(&pad(&line, 40), 2.0)),
+            ("whole inverted x1.5", resize(&inv, 1.5)),
+            ("whole inverted x2.5", resize(&inv, 2.5)),
             ("gray inverted x2", up(&gray(&img, true, false), 2)),
-            ("gray inverted stretched x2", up(&gray(&img, true, true), 2)),
-            ("gray inverted stretched x3", up(&gray(&img, true, true), 3)),
         ];
         let mut report = Vec::new();
         for (name, v) in variants {
