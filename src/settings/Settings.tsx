@@ -170,7 +170,7 @@ function Updates() {
   );
 }
 
-const CATEGORIES: Exclude<keyof RedactCategories, "customWords">[] = ["emails", "creditCards", "ipAddresses", "apiKeys"];
+const CATEGORIES: Exclude<keyof RedactCategories, "customWords">[] = ["emails", "creditCards", "ibans", "ipAddresses", "apiKeys"];
 
 function Ocr() {
   const t = useT();

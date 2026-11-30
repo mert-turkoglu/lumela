@@ -32,7 +32,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   closeAfterCopy: false,
   format: "png",
   ocrLanguage: "",
-  autoRedact: { emails: true, creditCards: true, ipAddresses: true, apiKeys: true, customWords: [] },
+  autoRedact: { emails: true, creditCards: true, ibans: true, ipAddresses: true, apiKeys: true, customWords: [] },
   autoRedactOnLoad: false,
   sounds: true,
   compressPng: true,

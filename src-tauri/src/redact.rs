@@ -1,4 +1,4 @@
-//! Finds sensitive text (emails, card numbers, IP addresses, API keys, and the person's own
+//! Finds sensitive text (emails, card numbers, IBANs, IP addresses, API keys, and the person's own
 //! words such as company or customer names) in OCR output and returns the boxes to cover.
 
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -14,6 +14,7 @@ use crate::ocr::{OcrResult, Word};
 pub enum Category {
     Email,
     CreditCard,
+    Iban,
     IpAddress,
     ApiKey,
     CustomWord,
@@ -24,6 +25,9 @@ pub enum Category {
 pub struct Categories {
     pub emails: bool,
     pub credit_cards: bool,
+    /// Missing in settings saved before IBANs were detected.
+    #[serde(default = "enabled")]
+    pub ibans: bool,
     pub ip_addresses: bool,
     pub api_keys: bool,
     /// Words and phrases to cover wherever they appear, one entry each ("Acme Corp"). Empty
@@ -34,8 +38,12 @@ pub struct Categories {
 
 impl Default for Categories {
     fn default() -> Self {
-        Self { emails: true, credit_cards: true, ip_addresses: true, api_keys: true, custom_words: Vec::new() }
+        Self { emails: true, credit_cards: true, ibans: true, ip_addresses: true, api_keys: true, custom_words: Vec::new() }
     }
+}
+
+fn enabled() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -137,37 +145,91 @@ fn hit(category: Category, words: &[&Word]) -> Hit {
     Hit { category, x, y, w, h }
 }
 
-/// Card numbers are often split into groups ("4111 1111 1111 1111"): look for runs of
-/// digit-only words whose digits pass the Luhn check.
-fn card_hits(words: &[Word]) -> Vec<Hit> {
-    let digits = |w: &Word| -> Option<String> {
-        let t = token(&w.text);
-        (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || c == '-')).then(|| t.replace('-', ""))
-    };
+/// ISO 13616 check: move the first four characters to the end, turn letters into numbers
+/// (A = 10 … Z = 35) and the result mod 97 must be 1.
+pub fn iban_valid(iban: &str) -> bool {
+    let b = iban.as_bytes();
+    if !(15..=34).contains(&b.len())
+        || !b[..2].iter().all(u8::is_ascii_uppercase)
+        || !b[2..4].iter().all(u8::is_ascii_digit)
+        || !b.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+    {
+        return false;
+    }
+    let mut rem = 0u32;
+    for &c in b[4..].iter().chain(&b[..4]) {
+        let v = if c.is_ascii_digit() { (c - b'0') as u32 } else { (c - b'A') as u32 + 10 };
+        rem = if v >= 10 { (rem * 100 + v) % 97 } else { (rem * 10 + v) % 97 };
+    }
+    rem == 1
+}
+
+/// Runs of words, starting at a word whose text passes `start`, made of words that `piece`
+/// turns into characters, ending at the longest prefix that `valid` accepts. Words already
+/// covered end a run. Returns the index ranges of the runs.
+fn grouped_runs(
+    words: &[Word],
+    used: &[bool],
+    max_len: usize,
+    start: impl Fn(&str) -> bool,
+    piece: impl Fn(&str) -> Option<String>,
+    valid: impl Fn(&str) -> bool,
+) -> Vec<std::ops::RangeInclusive<usize>> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < words.len() {
         let mut best: Option<usize> = None;
-        let mut acc = String::new();
-        for (j, w) in words.iter().enumerate().skip(i) {
-            let Some(d) = digits(w) else { break };
-            acc.push_str(&d);
-            if acc.len() > 19 {
-                break;
-            }
-            if (13..=19).contains(&acc.len()) && luhn(&acc) {
-                best = Some(j);
+        if !used[i] && start(token(&words[i].text)) {
+            let mut acc = String::new();
+            for (j, w) in words.iter().enumerate().skip(i) {
+                let Some(p) = (!used[j]).then(|| piece(token(&w.text))).flatten() else { break };
+                acc.push_str(&p);
+                if acc.len() > max_len {
+                    break;
+                }
+                if valid(&acc) {
+                    best = Some(j);
+                }
             }
         }
         match best {
             Some(j) => {
-                out.push(hit(Category::CreditCard, &words[i..=j].iter().collect::<Vec<_>>()));
+                out.push(i..=j);
                 i = j + 1;
             }
             None => i += 1,
         }
     }
     out
+}
+
+/// Card numbers are often split into groups ("4111 1111 1111 1111"): look for runs of
+/// digit-only words whose digits pass the Luhn check.
+fn card_hits(words: &[Word], used: &[bool]) -> Vec<std::ops::RangeInclusive<usize>> {
+    grouped_runs(
+        words,
+        used,
+        19,
+        |_| true,
+        |t| (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || c == '-')).then(|| t.replace('-', "")),
+        |acc| (13..=19).contains(&acc.len()) && luhn(acc),
+    )
+}
+
+/// IBANs are usually printed in groups of four ("DE89 3704 0044 0532 0130 00"): a run that
+/// starts with the country code and check digits and passes the mod-97 check.
+fn iban_hits(words: &[Word], used: &[bool]) -> Vec<std::ops::RangeInclusive<usize>> {
+    grouped_runs(
+        words,
+        used,
+        34,
+        |t| {
+            let b = t.as_bytes();
+            b.len() >= 4 && b[..2].iter().all(u8::is_ascii_uppercase) && b[2..4].iter().all(u8::is_ascii_digit)
+        },
+        |t| (!t.is_empty() && t.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())).then(|| t.to_string()),
+        iban_valid,
+    )
 }
 
 fn tokenish(text: &str) -> bool {
@@ -261,14 +323,16 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
     for line in &ocr.lines {
         let mut keys = vec![false; line.words.len()];
         let mut used = vec![false; line.words.len()];
-        if cats.credit_cards {
-            for h in card_hits(&line.words) {
-                for (k, w) in line.words.iter().enumerate() {
-                    if w.x >= h.x - 0.5 && w.x + w.w <= h.x + h.w + 0.5 {
-                        used[k] = true;
-                    }
-                }
-                hits.push(h);
+        // IBANs first: their digit groups could otherwise pass as a card number.
+        let grouped: [(bool, Category, fn(&[Word], &[bool]) -> Vec<std::ops::RangeInclusive<usize>>); 2] =
+            [(cats.ibans, Category::Iban, iban_hits), (cats.credit_cards, Category::CreditCard, card_hits)];
+        for (on, category, find) in grouped {
+            if !on {
+                continue;
+            }
+            for r in find(&line.words, &used) {
+                used[r.clone()].fill(true);
+                hits.push(hit(category, &line.words[r].iter().collect::<Vec<_>>()));
             }
         }
         for k in 0..line.words.len() {
@@ -371,6 +435,42 @@ mod tests {
         assert_eq!(cats_found(&["pypi-fakefakefake1234567890"]), vec![Category::ApiKey]);
         assert_eq!(cats_found(&["SG.fakefakefake123456.fakefakefake123456"]), vec![Category::ApiKey]);
         assert_eq!(cats_found(&["dop_v1_0123456789abcdef0123456789abcdef"]), vec![Category::ApiKey]);
+    }
+
+    #[test]
+    fn iban_check() {
+        // Public example IBANs, not real accounts.
+        for iban in ["DE89370400440532013000", "GB82WEST12345698765432", "NL91ABNA0417164300", "FR1420041010050500013M02606"] {
+            assert!(iban_valid(iban), "{iban}");
+        }
+        for iban in ["DE89370400440532013001", "GB82WEST12345698765433", "DE8937040044", "de89370400440532013000"] {
+            assert!(!iban_valid(iban), "{iban}");
+        }
+    }
+
+    #[test]
+    fn finds_iban_whole_and_grouped() {
+        assert_eq!(cats_found(&["IBAN:", "DE89370400440532013000"]), vec![Category::Iban]);
+        assert_eq!(cats_found(&["IBAN:DE89370400440532013000,"]), vec![Category::Iban]);
+        let l = line(&["IBAN", "DE89", "3704", "0044", "0532", "0130", "00", "BIC"]);
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].category, Category::Iban);
+        assert!(covers(&hits[0], &l.words[1]) && covers(&hits[0], &l.words[6]));
+        assert!(!covers(&hits[0], &l.words[7]));
+    }
+
+    #[test]
+    fn invalid_iban_is_ignored() {
+        // The digits after a wrong check may still pass as a card number; just not as an IBAN.
+        assert!(!cats_found(&["DE89", "3704", "0044", "0532", "0130", "01"]).contains(&Category::Iban));
+        assert!(cats_found(&["Order", "AB12", "3456"]).is_empty());
+    }
+
+    #[test]
+    fn ibans_can_be_turned_off() {
+        let cats = Categories { ibans: false, ..Default::default() };
+        assert!(detect(&OcrResult { lines: vec![line(&["DE89370400440532013000"])] }, cats).is_empty());
     }
 
     #[test]
@@ -565,6 +665,7 @@ mod tests {
         let cats: Categories =
             serde_json::from_str(r#"{"emails":true,"creditCards":false,"ipAddresses":true,"apiKeys":true}"#).unwrap();
         assert!(cats.custom_words.is_empty());
+        assert!(cats.ibans);
         assert!(!cats.credit_cards);
     }
 }

@@ -84,7 +84,7 @@ Lumela checks for new versions in the background and offers a one-click update: 
 | **Beautify** | Automatic background from the screenshot's edge colour, auto-balance, gradients, solid colours, your own image or desktop wallpaper, padding, inset, corner radius and shadow. Or no background at all, to share the screenshot as captured. |
 | **Sizes** | Free, 1:1, 4:3, 3:2, 16:9, 9:16 and presets for X/Twitter, Instagram, LinkedIn, Facebook and YouTube. |
 | **Annotate** | Arrows (straight, curved, double, line), text, rectangles, ellipses, highlights and numbered steps. Move, resize, layer order and undo/redo. |
-| **Redact** | Pixelate, blur or solid boxes. **Auto redact** finds emails, credit card numbers, IP addresses and API keys in one click. |
+| **Redact** | Pixelate, blur or solid boxes. **Auto redact** finds emails, credit card numbers, IBANs, IP addresses and API keys in one click. |
 | **Copy text** | On-device text recognition: select words on the image and copy them. |
 | **Export** | Copy, save, save as PNG/JPEG, or drag straight into another app. Lossless PNG compression. Optional watermark. |
 | **Organise** | Presets, a history of past screenshots with their edits, and configurable shortcuts. |
