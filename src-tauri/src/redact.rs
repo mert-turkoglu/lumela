@@ -240,7 +240,12 @@ fn iban_hits(words: &[Word], used: &[bool]) -> Runs {
 
 /// An IBAN that starts at the end of line `a` and continues at the start of line `b`, which
 /// sits right under it: the boxes to add on each line, as word indices.
-fn wrapped_iban(a: &[Word], used_a: &[bool], b: &[Word], used_b: &[bool]) -> Option<(Runs, Runs)> {
+fn wrapped_iban(
+    a: &[Word],
+    used_a: &[bool],
+    b: &[Word],
+    used_b: &[bool],
+) -> Option<(RangeInclusive<usize>, RangeInclusive<usize>)> {
     let (Some(last), Some(first)) = (a.last(), b.first()) else { return None };
     if !wraps_onto(last, first) {
         return None;
@@ -248,7 +253,7 @@ fn wrapped_iban(a: &[Word], used_a: &[bool], b: &[Word], used_b: &[bool]) -> Opt
     let words: Vec<Word> = a.iter().chain(b).cloned().collect();
     let used: Vec<bool> = used_a.iter().chain(used_b).copied().collect();
     let r = iban_hits(&words, &used).into_iter().find(|r| *r.start() < a.len() && *r.end() >= a.len())?;
-    Some((vec![*r.start()..=a.len() - 1], vec![0..=*r.end() - a.len()]))
+    Some((*r.start()..=a.len() - 1, 0..=*r.end() - a.len()))
 }
 
 fn tokenish(text: &str) -> bool {
@@ -356,7 +361,13 @@ fn fold_lookalikes(text: &str) -> Option<String> {
 }
 
 /// Adds a hit for each run of `words` and marks its words as covered.
-fn cover(hits: &mut Vec<Hit>, used: &mut [bool], words: &[Word], category: Category, runs: Runs) {
+fn cover(
+    hits: &mut Vec<Hit>,
+    used: &mut [bool],
+    words: &[Word],
+    category: Category,
+    runs: impl IntoIterator<Item = RangeInclusive<usize>>,
+) {
     for r in runs {
         used[r.clone()].fill(true);
         hits.push(hit(category, &words[r].iter().collect::<Vec<_>>()));
@@ -389,8 +400,8 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
         for i in 0..ocr.lines.len().saturating_sub(1) {
             let (a, b) = (&ocr.lines[i].words, &ocr.lines[i + 1].words);
             if let Some((ra, rb)) = wrapped_iban(a, &used_lines[i], b, &used_lines[i + 1]) {
-                cover(&mut hits, &mut used_lines[i], a, Category::Iban, ra);
-                cover(&mut hits, &mut used_lines[i + 1], b, Category::Iban, rb);
+                cover(&mut hits, &mut used_lines[i], a, Category::Iban, [ra]);
+                cover(&mut hits, &mut used_lines[i + 1], b, Category::Iban, [rb]);
             }
         }
     }
