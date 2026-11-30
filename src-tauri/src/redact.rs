@@ -56,6 +56,8 @@ static KEY_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
         r"|^xox[abposr]-[A-Za-z0-9-]{10,}",
         r"|^AKIA[0-9A-Z]{16}$|^AIza[0-9A-Za-z_-]{30,}",
         r"|^glpat-[A-Za-z0-9_-]{16,}|^eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
+        r"|^sk-ant-[A-Za-z0-9_-]{12,}|^hf_[A-Za-z0-9]{20,}|^npm_[A-Za-z0-9]{20,}|^pypi-[A-Za-z0-9_-]{20,}",
+        r"|^SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|^dop_v1_[a-f0-9]{32,}",
     ))
     .unwrap()
 });
@@ -362,6 +364,13 @@ mod tests {
         assert_eq!(cats_found(&["API", "key:", "sk-live-9fJ2kLm8QpRt5vXz1aBc"]), vec![Category::ApiKey]);
         assert_eq!(cats_found(&["AKIAIOSFODNN7EXAMPLE"]), vec![Category::ApiKey]);
         assert_eq!(cats_found(&["token=ghp_1234567890abcdefghijABCDEFGHIJ"]), vec![Category::ApiKey]);
+        // Made-up keys in each provider's format.
+        assert_eq!(cats_found(&["ANTHROPIC_API_KEY=sk-ant-api03-fakeKEY123abc"]), vec![Category::ApiKey]);
+        assert_eq!(cats_found(&["hf_fakefakefake1234567890"]), vec![Category::ApiKey]);
+        assert_eq!(cats_found(&["npm_fakefakefake1234567890"]), vec![Category::ApiKey]);
+        assert_eq!(cats_found(&["pypi-fakefakefake1234567890"]), vec![Category::ApiKey]);
+        assert_eq!(cats_found(&["SG.fakefakefake123456.fakefakefake123456"]), vec![Category::ApiKey]);
+        assert_eq!(cats_found(&["dop_v1_0123456789abcdef0123456789abcdef"]), vec![Category::ApiKey]);
     }
 
     #[test]
