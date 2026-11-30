@@ -170,6 +170,86 @@ const added = await page.evaluate((n) => window.__scs.annotations.filter((a) => 
 check("applied areas are solid boxes", added.length === 4 && added.every((a) => a.mode === "solid"), JSON.stringify(added.map((a) => a.mode)));
 await shot("6b-auto-redacted");
 
+const redactions = () => page.evaluate(() => window.__scs.annotations.filter((a) => a.kind === "redact"));
+const mockCalls = (cmd) => logs.filter((l) => l.includes(`[mock] ${cmd}`)).length;
+const openReview = async () => {
+  await page.locator("button", { hasText: "Auto redact" }).click();
+  await page.waitForSelector(".review-bar", { timeout: 5000 });
+};
+const reviewOpen = () => page.locator(".review-bar").count().then((n) => n > 0);
+check("manual redact tool keeps its own mode", (await redactions())[0]?.mode === "pixelate", JSON.stringify((await redactions()).map((a) => a.mode)));
+
+// The saved file, not just the preview: under each auto redaction there is only the solid colour.
+await page.keyboard.press("Control+s");
+await page.waitForFunction(() => window.__lastExport?.cmd === "save_bytes", null, { timeout: 5000 });
+const exported = await page.evaluate(async ({ pad, rects }) => {
+  const raw = window.__lastExport.bytes;
+  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(Object.values(raw));
+  const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  const c = new OffscreenCanvas(bmp.width, bmp.height);
+  const g = c.getContext("2d");
+  g.drawImage(bmp, 0, 0);
+  const colours = rects.map((r) => {
+    // A pixel in from each edge: the box edge is antialiased against the screenshot.
+    const d = g.getImageData(Math.ceil(pad + r.x) + 1, Math.ceil(pad + r.y) + 1, Math.floor(r.w) - 2, Math.floor(r.h) - 2).data;
+    const set = new Set();
+    for (let i = 0; i < d.length; i += 4) set.add(`${d[i]},${d[i + 1]},${d[i + 2]},${d[i + 3]}`);
+    return [...set];
+  });
+  return { width: bmp.width, height: bmp.height, colours };
+}, { pad: PAD, rects: added });
+check("export has the expected size", exported.width === LW && exported.height === LH, `${exported.width}×${exported.height}`);
+check(
+  "exported PNG has only the solid colour under each auto redaction",
+  exported.colours.length === 4 && exported.colours.every((c) => c.length === 1 && c[0] === "17,17,17,255"),
+  JSON.stringify(exported.colours.map((c) => c.slice(0, 3))),
+);
+
+// While the check is open nothing can be exported, by button or shortcut.
+const before = (await redactions()).length;
+await openReview();
+const copies = mockCalls("copy_rgba"), saves = mockCalls("save_bytes");
+check("save buttons are disabled while reviewing", await page.locator("button", { hasText: /^Save$/ }).isDisabled()
+  && await page.locator("button", { hasText: "Save as" }).isDisabled() && await page.locator("button.drag-out").isDisabled());
+check("auto redact button is disabled while reviewing", await page.locator("button", { hasText: "Auto redact" }).isDisabled());
+await page.keyboard.press("Control+c");
+await page.keyboard.press("Control+s");
+await page.waitForTimeout(300);
+check("Ctrl+C / Ctrl+S export nothing while reviewing", mockCalls("copy_rgba") === copies && mockCalls("save_bytes") === saves);
+check("a blocked export says why", (await page.locator(".toast").textContent()).includes("Apply or cancel"));
+await page.keyboard.press("Escape");
+check("Esc closes the check", !(await reviewOpen()));
+check("Esc covers nothing", (await redactions()).length === before);
+await openReview();
+await page.locator(".review-bar button", { hasText: "Cancel" }).click();
+check("Cancel closes the check and covers nothing", !(await reviewOpen()) && (await redactions()).length === before);
+
+// Skipping every area covers nothing.
+await openReview();
+for (const r of await page.locator(".review-region").all()) await r.click();
+check("skipped areas read as skipped", (await page.locator(".review-region.off").count()) === 4);
+check("cover button counts only areas left on", (await page.locator(".review-bar button.primary").textContent()) === "Cover 0");
+await page.keyboard.press("Enter");
+check("covering with everything skipped adds nothing", !(await reviewOpen()) && (await redactions()).length === before);
+
+// The cover style from Settings is used, and Enter applies.
+const setPrefs = (patch) => page.evaluate((patch) => {
+  const raw = JSON.parse(localStorage.getItem("scs.settings.v1"));
+  raw.state.prefs = { ...raw.state.prefs, ...patch };
+  localStorage.setItem("scs.settings.v1", JSON.stringify(raw));
+  window.dispatchEvent(new StorageEvent("storage", { key: "scs.settings.v1" }));
+}, patch);
+await setPrefs({ autoRedactMode: "blur" });
+await page.waitForTimeout(200);
+await openReview();
+await page.keyboard.press("Enter");
+await page.waitForFunction((n) => window.__scs.annotations.filter((a) => a.kind === "redact").length === n + 4, before, { timeout: 5000 });
+check("auto redact uses the cover style from Settings", (await redactions()).slice(before).every((a) => a.mode === "blur"));
+await page.keyboard.press("Control+z");
+await frames();
+check("one undo takes back the whole auto redact", (await redactions()).length === before);
+await setPrefs({ autoRedactMode: "solid" });
+
 // Text selection: drag over the server IP line, copy the selected words
 await useTool("KeyT", "ocr");
 await page.waitForSelector(".ocr-word");
@@ -216,13 +296,18 @@ await paddingInput.fill("40");
 await page.locator(".preset button", { hasText: "Blog" }).click();
 check("preset restores padding", (await paddingInput.inputValue()) === "10");
 
-// History: open the drawer, reopen an entry, its saved annotations come back
+// History: open the drawer, reopen an entry, its saved annotations come back.
+// A check left open belongs to the old image, so it goes away when another one opens.
+await page.locator("button", { hasText: "Auto redact" }).click();
+await page.waitForSelector(".review-bar", { timeout: 5000 });
 await page.locator("button", { hasText: "History" }).first().click();
 await page.waitForSelector(".history-item img");
 await shot("8-history");
 await page.locator(".history-item").first().click();
 await page.waitForFunction(() => window.__scs.annotations.some((a) => a.id === "h1"), null, { timeout: 5000 });
 check("history restores annotations", true);
+check("opening another image drops the open check", (await page.locator(".review-bar").count()) === 0);
+check("its areas were not applied to the new image", !(await page.evaluate(() => window.__scs.annotations.some((a) => a.kind === "redact" && a.mode === "solid"))));
 
 check("no page errors", errors.length === 0, errors.join(" | "));
 
@@ -276,6 +361,20 @@ await granted.waitForTimeout(300);
 check("no permission dialog when granted", await granted.locator('[aria-labelledby="perm-title"]').count() === 0);
 await granted.close();
 
+// "Look for sensitive text when an image opens" opens the check on its own, nothing covered yet.
+const onLoad = await browser.newPage({ viewport: { width: 1500, height: 950 }, locale: "en-US" });
+onLoad.on("pageerror", (e) => errors.push(String(e)));
+await onLoad.addInitScript(() => {
+  localStorage.setItem("scs.settings.v1", JSON.stringify({ state: { prefs: { autoRedactOnLoad: true } }, version: 0 }));
+});
+await onLoad.goto(url);
+const autoCheck = await onLoad.waitForSelector(".review-bar", { timeout: 15000 }).then(() => true, () => false);
+check("redact on open shows the check first", autoCheck);
+check("redact on open covers nothing before the check", await onLoad.evaluate(() => !window.__scs.annotations.some((a) => a.kind === "redact")));
+check("redact on open blocks copy until the check is done", await onLoad.locator("button.primary", { hasText: "Copy" }).isDisabled());
+await onLoad.screenshot({ path: join(out, "12-redact-on-open.png") });
+await onLoad.close();
+
 // Settings window renders every tab
 const sp = await browser.newPage({ viewport: { width: 800, height: 640 }, locale: "en-US" });
 sp.on("pageerror", (e) => errors.push(String(e)));
@@ -286,6 +385,15 @@ for (const tab of ["General", "Shortcuts", "Export", "Watermark", "Text recognit
   await sp.screenshot({ path: join(out, `9-settings-${tab}.png`) });
 }
 check("settings tabs render without errors", errors.length === 0, errors.join(" | "));
+
+// Auto redaction settings: solid by default, the IBAN category, and the choice is saved.
+await sp.locator("nav button", { hasText: "Text recognition" }).click();
+const coverWith = sp.locator("label.field", { hasText: "Cover with" }).locator("select");
+check("auto redact covers with solid boxes by default", (await coverWith.inputValue()) === "solid");
+check("IBAN category can be turned on and off", (await sp.getByText("Bank account numbers (IBAN)").count()) === 1);
+await coverWith.selectOption("pixelate");
+const savedMode = await sp.evaluate(() => JSON.parse(localStorage.getItem("scs.settings.v1")).state.prefs.autoRedactMode);
+check("chosen cover style is saved", savedMode === "pixelate", savedMode);
 
 await browser.close();
 for (const r of results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.detail ? "  — " + r.detail : ""}`);

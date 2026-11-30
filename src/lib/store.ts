@@ -98,6 +98,25 @@ interface Store {
   reset: () => void;
 }
 
+/**
+ * Saved settings over the current ones. Settings saved by older versions lack newer fields,
+ * which keep their defaults; nested groups are merged field by field.
+ */
+export function mergeSaved(persisted: unknown, current: Store): Store {
+  const p = (persisted ?? {}) as Partial<Store>;
+  return {
+    ...current,
+    beautify: { ...current.beautify, ...p.beautify },
+    prefs: {
+      ...current.prefs,
+      ...p.prefs,
+      autoRedact: { ...current.prefs.autoRedact, ...p.prefs?.autoRedact },
+      watermark: { ...current.prefs.watermark, ...p.prefs?.watermark },
+    },
+    tools: { ...current.tools, ...p.tools },
+  };
+}
+
 export const useStore = create<Store>()(
   persist(
     (set) => ({
@@ -134,20 +153,7 @@ export const useStore = create<Store>()(
     }),
     {
       name: "scs.settings.v1",
-      merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<Store>;
-        return {
-          ...current,
-          beautify: { ...current.beautify, ...p.beautify },
-          prefs: {
-            ...current.prefs,
-            ...p.prefs,
-            autoRedact: { ...current.prefs.autoRedact, ...p.prefs?.autoRedact },
-            watermark: { ...current.prefs.watermark, ...p.prefs?.watermark },
-          },
-          tools: { ...current.tools, ...p.tools },
-        };
-      },
+      merge: mergeSaved,
     },
   ),
 );

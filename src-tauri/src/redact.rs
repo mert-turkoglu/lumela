@@ -167,8 +167,6 @@ pub fn iban_valid(iban: &str) -> bool {
 
 /// Index ranges of words that together make one number (a card or an IBAN).
 type Runs = Vec<RangeInclusive<usize>>;
-/// Finds runs on one line, skipping words already covered.
-type RunFinder = fn(&[Word], &[bool]) -> Runs;
 
 /// Runs of words, starting at a word whose text passes `start`, made of words that `piece`
 /// turns into characters, ending at the longest prefix that `valid` accepts. Words already
@@ -188,7 +186,8 @@ fn grouped_runs(
         if !used[i] && start(token(&words[i].text)) {
             let mut acc = String::new();
             for (j, w) in words.iter().enumerate().skip(i) {
-                let Some(p) = (!used[j]).then(|| piece(token(&w.text))).flatten() else { break };
+                // The number may end a sentence: "… 0130 00."
+                let Some(p) = (!used[j]).then(|| piece(token(&w.text).trim_end_matches(['.', ':']))).flatten() else { break };
                 acc.push_str(&p);
                 if acc.len() > max_len {
                     break;
@@ -223,7 +222,8 @@ fn card_hits(words: &[Word], used: &[bool]) -> Runs {
 }
 
 /// IBANs are usually printed in groups of four ("DE89 3704 0044 0532 0130 00"): a run that
-/// starts with the country code and check digits and passes the mod-97 check.
+/// starts with the country code and check digits and passes the mod-97 check. Letters are
+/// compared in capitals, since OCR sometimes reads one in lower case.
 fn iban_hits(words: &[Word], used: &[bool]) -> Runs {
     grouped_runs(
         words,
@@ -231,11 +231,24 @@ fn iban_hits(words: &[Word], used: &[bool]) -> Runs {
         34,
         |t| {
             let b = t.as_bytes();
-            b.len() >= 4 && b[..2].iter().all(u8::is_ascii_uppercase) && b[2..4].iter().all(u8::is_ascii_digit)
+            b.len() >= 4 && b[..2].iter().all(u8::is_ascii_alphabetic) && b[2..4].iter().all(u8::is_ascii_digit)
         },
-        |t| (!t.is_empty() && t.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())).then(|| t.to_string()),
+        |t| (!t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric())).then(|| t.to_ascii_uppercase()),
         iban_valid,
     )
+}
+
+/// An IBAN that starts at the end of line `a` and continues at the start of line `b`, which
+/// sits right under it: the boxes to add on each line, as word indices.
+fn wrapped_iban(a: &[Word], used_a: &[bool], b: &[Word], used_b: &[bool]) -> Option<(Runs, Runs)> {
+    let (Some(last), Some(first)) = (a.last(), b.first()) else { return None };
+    if !wraps_onto(last, first) {
+        return None;
+    }
+    let words: Vec<Word> = a.iter().chain(b).cloned().collect();
+    let used: Vec<bool> = used_a.iter().chain(used_b).copied().collect();
+    let r = iban_hits(&words, &used).into_iter().find(|r| *r.start() < a.len() && *r.end() >= a.len())?;
+    Some((vec![*r.start()..=a.len() - 1], vec![0..=*r.end() - a.len()]))
 }
 
 fn tokenish(text: &str) -> bool {
@@ -321,25 +334,72 @@ fn custom_word_hits(words: &[Word], entries: &[Vec<String>], used: &mut [bool]) 
     out
 }
 
+/// The Latin letter a Cyrillic or Greek one looks the same as.
+fn latin_lookalike(c: char) -> Option<char> {
+    Some(match c {
+        'А' | 'Α' => 'A', 'В' | 'Β' => 'B', 'С' => 'C', 'Е' | 'Ε' => 'E', 'Н' | 'Η' => 'H', 'І' | 'Ι' => 'I',
+        'Ј' => 'J', 'К' | 'Κ' => 'K', 'М' | 'Μ' => 'M', 'Ν' => 'N', 'О' | 'Ο' => 'O', 'Р' | 'Ρ' => 'P',
+        'Ѕ' => 'S', 'Т' | 'Τ' => 'T', 'Х' | 'Χ' => 'X', 'У' | 'Υ' => 'Y', 'Ζ' => 'Z',
+        'а' => 'a', 'с' => 'c', 'е' => 'e', 'һ' => 'h', 'і' => 'i', 'ј' => 'j', 'о' | 'ο' => 'o', 'р' | 'ρ' => 'p',
+        'ѕ' => 's', 'х' => 'x', 'у' => 'y', 'ν' => 'v',
+        _ => return None,
+    })
+}
+
+/// OCR engines sometimes read a Latin letter inside a key as its Cyrillic or Greek twin
+/// ("B7nP4wRt5YсЕ6uHs"), which would hide the key from the ASCII-only checks. Words that
+/// mix such letters with ASCII letters or digits are read as Latin; words written wholly in
+/// another script are left alone.
+fn fold_lookalikes(text: &str) -> Option<String> {
+    let mixed = text.chars().any(|c| c.is_ascii_alphanumeric()) && text.chars().any(|c| latin_lookalike(c).is_some());
+    mixed.then(|| text.chars().map(|c| latin_lookalike(c).unwrap_or(c)).collect())
+}
+
+/// Adds a hit for each run of `words` and marks its words as covered.
+fn cover(hits: &mut Vec<Hit>, used: &mut [bool], words: &[Word], category: Category, runs: Runs) {
+    for r in runs {
+        used[r.clone()].fill(true);
+        hits.push(hit(category, &words[r].iter().collect::<Vec<_>>()));
+    }
+}
+
 pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
+    let mut folded = None;
+    for (i, line) in ocr.lines.iter().enumerate() {
+        for (j, w) in line.words.iter().enumerate() {
+            if let Some(t) = fold_lookalikes(&w.text) {
+                folded.get_or_insert_with(|| ocr.clone()).lines[i].words[j].text = t;
+            }
+        }
+    }
+    let ocr = folded.as_ref().unwrap_or(ocr);
     let custom = custom_entries(&cats.custom_words);
     let mut hits = Vec::new();
     // Per line, which words are covered by an API key hit (used to follow wrapped keys).
     let mut key_words: Vec<Vec<bool>> = Vec::with_capacity(ocr.lines.len());
-    for line in &ocr.lines {
+    // Per line, which words are already covered by any hit.
+    let mut used_lines: Vec<Vec<bool>> = ocr.lines.iter().map(|l| vec![false; l.words.len()]).collect();
+
+    // IBANs first, also across lines: their digit groups could otherwise pass as a card number.
+    if cats.ibans {
+        for (line, used) in ocr.lines.iter().zip(used_lines.iter_mut()) {
+            let runs = iban_hits(&line.words, used);
+            cover(&mut hits, used, &line.words, Category::Iban, runs);
+        }
+        for i in 0..ocr.lines.len().saturating_sub(1) {
+            let (a, b) = (&ocr.lines[i].words, &ocr.lines[i + 1].words);
+            if let Some((ra, rb)) = wrapped_iban(a, &used_lines[i], b, &used_lines[i + 1]) {
+                cover(&mut hits, &mut used_lines[i], a, Category::Iban, ra);
+                cover(&mut hits, &mut used_lines[i + 1], b, Category::Iban, rb);
+            }
+        }
+    }
+
+    for (line, used) in ocr.lines.iter().zip(used_lines.iter_mut()) {
         let mut keys = vec![false; line.words.len()];
-        let mut used = vec![false; line.words.len()];
-        // IBANs first: their digit groups could otherwise pass as a card number.
-        let grouped: [(bool, Category, RunFinder); 2] =
-            [(cats.ibans, Category::Iban, iban_hits), (cats.credit_cards, Category::CreditCard, card_hits)];
-        for (on, category, find) in grouped {
-            if !on {
-                continue;
-            }
-            for r in find(&line.words, &used) {
-                used[r.clone()].fill(true);
-                hits.push(hit(category, &line.words[r].iter().collect::<Vec<_>>()));
-            }
+        if cats.credit_cards {
+            let runs = card_hits(&line.words, used);
+            cover(&mut hits, used, &line.words, Category::CreditCard, runs);
         }
         for k in 0..line.words.len() {
             let w = &line.words[k];
@@ -365,7 +425,7 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
             }
         }
         if !custom.is_empty() {
-            hits.extend(custom_word_hits(&line.words, &custom, &mut used));
+            hits.extend(custom_word_hits(&line.words, &custom, used));
         }
         key_words.push(keys);
     }
@@ -480,6 +540,104 @@ mod tests {
     }
 
     #[test]
+    fn key_prefixes_do_not_flag_ordinary_words() {
+        // Words that share a prefix with a key format but are too short or are plain words.
+        for w in [
+            "hf_hub", "npm_install", "npm_config_cache", "pypi-server", "SG.Main", "SG.example.com", "dop_v1_abc",
+            "sk-ant-", "sk-ant-api03", "hf_", "npm_",
+        ] {
+            assert!(cats_found(&[w]).is_empty(), "{w} should not be a key");
+        }
+        assert!(cats_found(&["Run", "npm", "install", "and", "pip", "install", "huggingface_hub"]).is_empty());
+    }
+
+    #[test]
+    fn ibans_of_other_lengths_and_countries() {
+        // Public example IBANs: the shortest (Norway, 15) and long ones (Malta 31, Saint Lucia 32).
+        for iban in ["NO9386011117947", "MT84MALT011000012345MTLCAST001S", "LC55HEMM000100010012001200023015"] {
+            assert!(iban_valid(iban), "{iban}");
+            assert_eq!(cats_found(&[iban]), vec![Category::Iban], "{iban}");
+        }
+    }
+
+    #[test]
+    fn iban_read_partly_in_lower_case_is_found() {
+        assert_eq!(cats_found(&["De89370400440532013000"]), vec![Category::Iban]);
+        assert_eq!(cats_found(&["gb82", "West", "1234", "5698", "7654", "32"]), vec![Category::Iban]);
+    }
+
+    #[test]
+    fn iban_box_ends_at_the_last_valid_group() {
+        // A trailing reference number after the IBAN stays outside the box.
+        let l = line(&["DE89", "3704", "0044", "0532", "0130", "00.", "Ref", "1234"]);
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert!(covers(&hits[0], &l.words[5]) && !covers(&hits[0], &l.words[6]));
+    }
+
+    #[test]
+    fn iban_and_card_on_one_line_are_found_apart() {
+        let l = line(&["IBAN", "DE89", "3704", "0044", "0532", "0130", "00", "Card", "4111", "1111", "1111", "1111"]);
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+        assert_eq!(hits.iter().map(|h| h.category).collect::<Vec<_>>(), vec![Category::Iban, Category::CreditCard]);
+        assert!(covers(&hits[0], &l.words[6]) && !covers(&hits[0], &l.words[8]));
+        assert!(covers(&hits[1], &l.words[8]) && covers(&hits[1], &l.words[11]));
+    }
+
+    #[test]
+    fn iban_wrapped_onto_the_next_line_is_covered() {
+        let a = line(&["Pay", "to", "IBAN", "DE89", "3704", "0044"]);
+        let b = next_line(&a, &["0532", "0130", "00", "by", "Friday"]);
+        let hits = detect(&OcrResult { lines: vec![a.clone(), b.clone()] }, Categories::default());
+        assert!(hits.iter().all(|h| h.category == Category::Iban), "{hits:?}");
+        for w in [&a.words[3], &a.words[5], &b.words[0], &b.words[2]] {
+            assert!(hits.iter().any(|h| covers(h, w)), "{} not covered: {hits:?}", w.text);
+        }
+        for w in [&a.words[2], &b.words[3]] {
+            assert!(!hits.iter().any(|h| covers(h, w)), "{} covered: {hits:?}", w.text);
+        }
+    }
+
+    #[test]
+    fn unrelated_next_line_does_not_complete_an_iban() {
+        // The same pieces, but the second line is not under the first: no wrap.
+        let a = line(&["DE89", "3704", "0044"]);
+        let mut b = next_line(&a, &["0532", "0130", "00"]);
+        for w in &mut b.words {
+            w.y += 200.0;
+        }
+        assert!(detect(&OcrResult { lines: vec![a, b] }, Categories::default()).is_empty());
+    }
+
+    #[test]
+    fn key_read_with_cyrillic_lookalikes_is_found() {
+        // What macOS Vision returned for a wrapped key: "с" and "Е" are Cyrillic.
+        let a = line(&["Session", "token:", "a8F3kQ9zTm2Xv7Tq"]);
+        let b = next_line(&a, &["B7nP4wRt5Y\u{0441}\u{0415}6uHs"]);
+        let hits = detect(&OcrResult { lines: vec![a.clone(), b.clone()] }, Categories::default());
+        assert!(hits.iter().any(|h| h.category == Category::ApiKey && covers(h, &a.words[2])), "{hits:?}");
+        assert!(hits.iter().any(|h| h.category == Category::ApiKey && covers(h, &b.words[0])), "{hits:?}");
+        assert_eq!(cats_found(&["sk-live-9fJ2kLm8QpRt5vXz1a\u{0412}c"]), vec![Category::ApiKey]);
+        assert_eq!(cats_found(&["jane.d\u{043E}e@example.com"]), vec![Category::Email]);
+    }
+
+    #[test]
+    fn words_in_another_script_are_left_alone() {
+        assert_eq!(fold_lookalikes("Сервер"), None);
+        assert_eq!(fold_lookalikes("Ελλάδα"), None);
+        assert_eq!(fold_lookalikes("B7nP4wRt5YсЕ6uHs").as_deref(), Some("B7nP4wRt5YcE6uHs"));
+        // A custom word in Cyrillic still matches as typed.
+        let l = line(&["Клиент", "Сервер"]);
+        assert_eq!(custom_found(&l, &["сервер"]), vec!["Сервер"]);
+    }
+
+    #[test]
+    fn card_number_at_the_end_of_a_sentence_is_found() {
+        assert_eq!(cats_found(&["Paid", "with", "4111", "1111", "1111", "1111."]), vec![Category::CreditCard]);
+        assert_eq!(cats_found(&["IBAN:", "DE89370400440532013000."]), vec![Category::Iban]);
+    }
+
+    #[test]
     fn grouped_card_number_is_one_box() {
         let l = line(&["Card:", "4111", "1111", "1111", "1111", "exp"]);
         let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
@@ -547,6 +705,8 @@ mod tests {
         assert!(cats_found(&["Version", "1.2.3", "released", "on", "2026-11-10", "build", "12345"]).is_empty());
         assert!(cats_found(&["Account", "settings"]).is_empty());
         assert!(cats_found(&["4111", "1111", "1111", "1112"]).is_empty());
+        assert!(cats_found(&["Order", "AB12", "CDEF", "GHJK", "LMNP"]).is_empty());
+        assert!(cats_found(&["ISO", "8601", "and", "UTF8", "text"]).is_empty());
     }
 
     /// End to end on the real platform OCR engine (Windows.Media.Ocr, macOS Vision,

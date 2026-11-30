@@ -103,6 +103,8 @@ export function installBrowserMock() {
         return null;
       case "copy_rgba": case "save_bytes": case "set_shortcuts": case "suspend_shortcuts": case "copy_text":
         console.info("[mock]", cmd, args);
+        // Keep the exported bytes so the smoke test can check what would reach the file or clipboard.
+        if (cmd === "save_bytes" || cmd === "copy_rgba") (window as unknown as { __lastExport: unknown }).__lastExport = { cmd, bytes: args };
         return cmd === "save_bytes" ? "C:\\mock\\saved.png" : null;
       default:
         console.info("[mock] unhandled", cmd, args);

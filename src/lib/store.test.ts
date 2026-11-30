@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "./beautify";
-import { useStore } from "./store";
+import { mergeSaved, useStore } from "./store";
 
 describe("presets", () => {
   beforeEach(() => useStore.setState({ beautify: DEFAULT_SETTINGS, presets: [], activePresetId: null, lastPresetId: null }));
@@ -41,5 +41,23 @@ describe("presets", () => {
     useStore.setState({ presets: [{ id: "old", name: "Old", beautify: old as typeof DEFAULT_SETTINGS }] });
     useStore.getState().applyPreset("old");
     expect(useStore.getState().beautify.frame).toBe(true);
+  });
+});
+
+describe("settings saved by older versions", () => {
+  const merge = (persisted: unknown) => mergeSaved(persisted, useStore.getState());
+
+  it("cover auto redactions with solid boxes and look for IBANs", () => {
+    // Saved before the cover style and the IBAN category existed, with the user's own choices.
+    const old = { prefs: { autoRedact: { emails: false, creditCards: true, ipAddresses: true, apiKeys: true, customWords: ["acme"] } } };
+    const { prefs } = merge(old);
+    expect(prefs.autoRedactMode).toBe("solid");
+    expect(prefs.autoRedact.ibans).toBe(true);
+    expect(prefs.autoRedact.emails).toBe(false);
+    expect(prefs.autoRedact.customWords).toEqual(["acme"]);
+  });
+
+  it("keep a cover style the user chose", () => {
+    expect(merge({ prefs: { autoRedactMode: "blur" } }).prefs.autoRedactMode).toBe("blur");
   });
 });
