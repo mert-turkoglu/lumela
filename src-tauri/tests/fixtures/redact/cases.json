@@ -1,0 +1,184 @@
+[
+  {
+    "file": "small-text.png",
+    "about": "Small UI text (11px at 100%)",
+    "pieces": [
+      {
+        "text": "jane.doe",
+        "category": "email"
+      },
+      {
+        "text": "4242",
+        "category": "credit-card"
+      },
+      {
+        "text": "10.24.8.130",
+        "category": "ip-address"
+      },
+      {
+        "text": "9fJ2",
+        "category": "api-key"
+      },
+      {
+        "text": "GB82",
+        "category": "iban"
+      },
+      {
+        "text": "5698",
+        "category": "iban"
+      }
+    ]
+  },
+  {
+    "file": "dark-theme.png",
+    "about": "Light text on a dark editor theme, monospace, the newer key formats",
+    "pieces": [
+      {
+        "text": "Qx7Wd2",
+        "category": "api-key"
+      },
+      {
+        "text": "Tq8Lm2",
+        "category": "api-key"
+      },
+      {
+        "text": "Vb3Nz7",
+        "category": "api-key"
+      },
+      {
+        "text": "ops@example",
+        "category": "email"
+      },
+      {
+        "text": "172.16.4.20",
+        "category": "ip-address"
+      }
+    ]
+  },
+  {
+    "file": "scale-125.png",
+    "about": "UI text on a display scaled to 125%",
+    "pieces": [
+      {
+        "text": "jane.doe",
+        "category": "email"
+      },
+      {
+        "text": "4242",
+        "category": "credit-card"
+      },
+      {
+        "text": "10.24.8.130",
+        "category": "ip-address"
+      },
+      {
+        "text": "9fJ2",
+        "category": "api-key"
+      },
+      {
+        "text": "GB82",
+        "category": "iban"
+      },
+      {
+        "text": "5698",
+        "category": "iban"
+      }
+    ]
+  },
+  {
+    "file": "scale-150.png",
+    "about": "UI text on a display scaled to 150%",
+    "pieces": [
+      {
+        "text": "jane.doe",
+        "category": "email"
+      },
+      {
+        "text": "4242",
+        "category": "credit-card"
+      },
+      {
+        "text": "10.24.8.130",
+        "category": "ip-address"
+      },
+      {
+        "text": "9fJ2",
+        "category": "api-key"
+      },
+      {
+        "text": "GB82",
+        "category": "iban"
+      },
+      {
+        "text": "5698",
+        "category": "iban"
+      }
+    ]
+  },
+  {
+    "file": "scale-200.png",
+    "about": "UI text on a display scaled to 200%",
+    "pieces": [
+      {
+        "text": "jane.doe",
+        "category": "email"
+      },
+      {
+        "text": "4242",
+        "category": "credit-card"
+      },
+      {
+        "text": "10.24.8.130",
+        "category": "ip-address"
+      },
+      {
+        "text": "9fJ2",
+        "category": "api-key"
+      },
+      {
+        "text": "GB82",
+        "category": "iban"
+      },
+      {
+        "text": "5698",
+        "category": "iban"
+      }
+    ]
+  },
+  {
+    "file": "cut-off.png",
+    "about": "Values cut off at the right edge of the capture; what is visible is still enough to recognise",
+    "pieces": [
+      {
+        "text": "9fJ2",
+        "category": "api-key"
+      },
+      {
+        "text": "Rt5v",
+        "category": "api-key"
+      }
+    ]
+  },
+  {
+    "file": "wrapped.png",
+    "about": "A narrow column where an IBAN and a key wrap onto the next line",
+    "pieces": [
+      {
+        "text": "DE89",
+        "category": "iban"
+      },
+      {
+        "text": "0532",
+        "category": "iban"
+      },
+      {
+        "text": "a8F3",
+        "category": "api-key"
+      },
+      {
+        "text": "uHs",
+        "category": "api-key"
+      }
+    ]
+  }
+]

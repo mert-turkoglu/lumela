@@ -764,6 +764,60 @@ mod tests {
         }
     }
 
+    /// Synthetic screenshots from scripts/redact-fixtures.mjs (small text, dark theme, scaled
+    /// displays, text cut off at the edge, wrapped values) read by the real platform OCR engine:
+    /// every piece listed in cases.json must be under a box of its category. All failures are
+    /// listed together, with what OCR read, so one run shows everything a platform misses.
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn platform_ocr_covers_secrets_in_synthetic_screenshots() {
+        use crate::ocr::engine;
+
+        #[derive(Deserialize)]
+        struct Piece {
+            text: String,
+            category: Category,
+        }
+        #[derive(Deserialize)]
+        struct Case {
+            file: String,
+            about: String,
+            pieces: Vec<Piece>,
+        }
+
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/redact");
+        let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(format!("{dir}/cases.json")).unwrap()).unwrap();
+        assert!(!cases.is_empty());
+        let lang = if cfg!(target_os = "linux") { "eng" } else { "en-US" };
+        let mut failures = Vec::new();
+        for case in &cases {
+            let img = image::open(format!("{dir}/{}", case.file)).unwrap().to_rgba8();
+            let ocr = engine().recognize(&img, Some(lang)).or_else(|_| engine().recognize(&img, None)).unwrap();
+            let hits = detect(&ocr, Categories::default());
+            let lines: Vec<&String> = ocr.lines.iter().map(|l| &l.text).collect();
+            for piece in &case.pieces {
+                let words: Vec<&Word> = ocr
+                    .lines
+                    .iter()
+                    .flat_map(|l| &l.words)
+                    .filter(|w| fold_lookalikes(&w.text).unwrap_or_else(|| w.text.clone()).contains(&piece.text))
+                    .collect();
+                if words.is_empty() {
+                    failures.push(format!("{} ({}): OCR did not read {:?}. Lines: {lines:?}", case.file, case.about, piece.text));
+                }
+                for w in words {
+                    if !hits.iter().any(|h| h.category == piece.category && covers(h, w)) {
+                        failures.push(format!(
+                            "{} ({}): {:?} in {:?} is not under a {:?} box. Lines: {lines:?}",
+                            case.file, case.about, piece.text, w.text, piece.category
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    }
+
     #[test]
     fn respects_disabled_categories() {
         let cats = Categories { emails: false, ..Default::default() };

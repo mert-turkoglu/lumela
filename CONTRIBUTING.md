@@ -41,6 +41,7 @@ Guidelines:
 
 - Keep pull requests focused: one fix or feature per PR.
 - Add or update tests for behaviour changes; pure logic lives in `src/lib/*` and is easy to unit test.
+- Auto redact changes: add a case to `scripts/redact-fixtures.mjs` when real OCR should be checked (a new kind of value, layout or theme), run `node scripts/redact-fixtures.mjs` and commit the PNGs it writes. Use made-up secrets only.
 - User-facing text goes through `src/i18n` (never hard-code strings in components).
 - Write commit messages in the imperative mood ("Add …", "Fix …").
 - By contributing you agree that your work is licensed under the project's
