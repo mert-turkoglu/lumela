@@ -225,6 +225,16 @@ fn grouped_runs(
     out
 }
 
+/// A group of a number as OCR may read it: "OO" or "1O3" for "00" and "103". Only words made
+/// of nothing but digits and O's change, so letters in an IBAN ("WEST") stay as they are.
+fn number_group(t: &str) -> std::borrow::Cow<'_, str> {
+    if t.contains(['O', 'o']) && t.chars().all(|c| c.is_ascii_digit() || c == 'O' || c == 'o') {
+        t.replace(['O', 'o'], "0").into()
+    } else {
+        t.into()
+    }
+}
+
 /// Card numbers are often split into groups ("4111 1111 1111 1111"): look for runs of
 /// digit-only words whose digits pass the Luhn check.
 fn card_hits(words: &[Word], used: &[bool]) -> Runs {
@@ -233,7 +243,10 @@ fn card_hits(words: &[Word], used: &[bool]) -> Runs {
         used,
         19,
         |_| true,
-        |t| (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || c == '-')).then(|| t.replace('-', "")),
+        |t| {
+            let t = number_group(t);
+            (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || c == '-')).then(|| t.replace('-', ""))
+        },
         |acc| (13..=19).contains(&acc.len()) && luhn(acc),
     )
 }
@@ -250,7 +263,7 @@ fn iban_hits(words: &[Word], used: &[bool]) -> Runs {
             let b = t.as_bytes();
             b.len() >= 4 && b[..2].iter().all(u8::is_ascii_alphabetic) && b[2..4].iter().all(u8::is_ascii_digit)
         },
-        |t| (!t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric())).then(|| t.to_ascii_uppercase()),
+        |t| (!t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric())).then(|| number_group(t).to_ascii_uppercase()),
         iban_valid,
     )
 }
@@ -390,6 +403,8 @@ fn latin_lookalike(c: char) -> Option<char> {
         'Ѕ' => 'S', 'Т' | 'Τ' => 'T', 'Х' | 'Χ' => 'X', 'У' | 'Υ' => 'Y', 'Ζ' => 'Z',
         'а' => 'a', 'с' => 'c', 'е' => 'e', 'һ' => 'h', 'і' => 'i', 'ј' => 'j', 'о' | 'ο' => 'o', 'р' | 'ρ' => 'p',
         'ѕ' => 's', 'х' => 'x', 'у' => 'y', 'ν' => 'v',
+        // Digits read as look-alike letters: Cyrillic Ze for 3, a slashed O for 0.
+        'З' | 'з' => '3', 'Ø' | 'ø' => '0',
         // Dashes OCR reads in place of a hyphen ("sk—ant—api03").
         '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
         _ => return None,
@@ -732,6 +747,22 @@ mod tests {
     }
 
     #[test]
+    fn zeros_read_as_letter_o_in_number_groups() {
+        assert_eq!(cats_found(&["IBAN", "DE89", "37O4", "0044", "0532", "0130", "OO"]), vec![Category::Iban]);
+        // 4000 0566 5566 5556, a public test card number.
+        assert_eq!(cats_found(&["4OOO", "O566", "5566", "5556"]), vec![Category::CreditCard]);
+        assert_eq!(cats_found(&["4111", "1111", "1111", "1111", "Order", "OO"]), vec![Category::CreditCard]);
+        // Letters in an IBAN are not touched: "BOOK" stays BOOK, and mod-97 still decides.
+        assert_eq!(number_group("BOOK"), "BOOK");
+        assert_eq!(number_group("1O3"), "103");
+    }
+
+    #[test]
+    fn key_with_cyrillic_ze_for_three_is_found() {
+        assert_eq!(cats_found(&["HF_\u{0422}O\u{041A}EN=hf_Tq8Lm2\u{0425}v9Kd4Wp7Rb\u{0417}Nc6Hz5Jf"]), vec![Category::ApiKey]);
+    }
+
+    #[test]
     fn words_in_another_script_are_left_alone() {
         assert_eq!(fold_lookalikes("Сервер"), None);
         assert_eq!(fold_lookalikes("Ελλάδα"), None);
@@ -939,6 +970,45 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    }
+
+    /// TEMPORARY: prints what the platform engine reads from dark-theme.png under several
+    /// preparations, to choose one for Windows. Never fails.
+    #[cfg(windows)]
+    #[test]
+    fn probe_dark_theme_variants() {
+        use crate::ocr::engine;
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/redact");
+        let img = image::open(format!("{dir}/dark-theme.png")).unwrap().to_rgba8();
+        let e = engine();
+        let gray = |src: &image::RgbaImage, invert: bool, stretch: bool| {
+            let mut out = src.clone();
+            for p in out.pixels_mut() {
+                let [r, g, b, a] = p.0;
+                let mut l = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) as u8;
+                if invert { l = 255 - l; }
+                if stretch { l = if l < 128 { (l as f32 * 0.4) as u8 } else { 255 - ((255 - l) as f32 * 0.4) as u8 }; }
+                p.0 = [l, l, l, a];
+            }
+            out
+        };
+        let up = |src: &image::RgbaImage, f: u32| image::imageops::resize(src, src.width() * f, src.height() * f, image::imageops::FilterType::CatmullRom);
+        let mut inv = img.clone();
+        image::imageops::invert(&mut inv);
+        let variants: Vec<(&str, image::RgbaImage)> = vec![
+            ("plain", img.clone()),
+            ("inverted", inv.clone()),
+            ("inverted x2", up(&inv, 2)),
+            ("inverted x3", up(&inv, 3)),
+            ("gray inverted", gray(&img, true, false)),
+            ("gray inverted x2", up(&gray(&img, true, false), 2)),
+            ("gray inverted stretched x2", up(&gray(&img, true, true), 2)),
+            ("gray inverted stretched x3", up(&gray(&img, true, true), 3)),
+        ];
+        for (name, v) in variants {
+            let r = e.recognize(&v, Some("en-US")).map(|r| r.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>());
+            eprintln!("PROBE {name}: {r:?}");
+        }
     }
 
     /// How much of the line from (x, y) of width `w` and height `h`, taken through its middle,
