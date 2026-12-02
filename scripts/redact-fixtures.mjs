@@ -37,6 +37,8 @@ const rows = (items, { size = 15, bg = "#ffffff", fg = "#1f2328", label = "#5760
  */
 const S = (category, text, knownMisses) =>
   `<span data-secret="${category}"${knownMisses ? ` data-known-misses='${JSON.stringify(knownMisses)}'` : ""}>${text}</span>`;
+/** Marks text that looks a little like a secret but is not (a date, an order number): no box may land on it. */
+const D = (text) => `<span data-decoy>${text}</span>`;
 const WINDOWS_LONG_LINE = {
   windows: "Windows.Media.Ocr returns nothing for this KEY=value line, on the image as it is, "
     + "inverted, grey, enlarged 1.5 to 3 times or cut out on its own",
@@ -103,6 +105,22 @@ const cases = [
     clip: { width: 300 },
   },
   {
+    file: "contact-card.png",
+    about: "A contact card: phone numbers with a country code or a label, beside dates, an order number, prices and a version that are not phone numbers",
+    html: rows([
+      ["Name:", "Jane Doe"],
+      ["Mobile:", S("phone", "+44 20 7946 0958")],
+      ["Phone:", S("phone", "(212) 555-0142")],
+      ["Tel:", S("phone", "0532 123 45 67")],
+      ["GSM:", S("phone", "+90 532 123 45 67")],
+      ["Order:", D("#20261130")],
+      ["Date:", D("2026-11-30")],
+      ["Due:", D("30.11.2026")],
+      ["Total:", D("1.234,56 EUR")],
+      ["Version:", D("2.14.3")],
+    ], { size: 15 }),
+  },
+  {
     file: "wrapped.png",
     about: "A narrow column where an IBAN and a key wrap onto the next line",
     html: `<body style="margin:0;background:#fff">
@@ -119,29 +137,31 @@ for (const c of cases) {
   const scale = c.scale ?? 1;
   const page = await browser.newPage({ deviceScaleFactor: scale, viewport: { width: 1000, height: 400 } });
   await page.setContent(c.html);
-  const { box, secrets } = await page.evaluate(() => {
+  const { box, secrets, decoys } = await page.evaluate(() => {
     const r = document.body.firstElementChild.getBoundingClientRect();
+    const rects = (el) => [...el.getClientRects()].map((q) => [q.x, q.y, q.width, q.height]);
     const secrets = [...document.querySelectorAll("[data-secret]")].map((el) => ({
       category: el.dataset.secret,
       text: el.textContent,
       ...(el.dataset.knownMisses && { known_misses: JSON.parse(el.dataset.knownMisses) }),
       // One box per line the secret is drawn on.
-      rects: [...el.getClientRects()].map((q) => [q.x, q.y, q.width, q.height]),
+      rects: rects(el),
     }));
-    return { box: { x: 0, y: 0, width: Math.ceil(r.right), height: Math.ceil(r.bottom) }, secrets };
+    const decoys = [...document.querySelectorAll("[data-decoy]")].map((el) => ({ text: el.textContent, rects: rects(el) }));
+    return { box: { x: 0, y: 0, width: Math.ceil(r.right), height: Math.ceil(r.bottom) }, secrets, decoys };
   });
   const clip = { ...box, ...c.clip };
   await page.screenshot({ path: join(out, c.file), clip });
   await page.close();
   // Boxes in image pixels, cut to the captured area.
   const px = (v) => Math.round(v * scale);
-  for (const s of secrets) {
+  for (const s of [...secrets, ...decoys]) {
     s.rects = s.rects
       .map(([x, y, w, h]) => [Math.max(x, clip.x), Math.max(y, clip.y), Math.min(x + w, clip.x + clip.width), Math.min(y + h, clip.y + clip.height)])
       .filter(([x0, y0, x1, y1]) => x1 - x0 > 1 && y1 - y0 > 1)
       .map(([x0, y0, x1, y1]) => [px(x0 - clip.x), px(y0 - clip.y), px(x1 - x0), px(y1 - y0)]);
   }
-  manifest.push({ file: c.file, about: c.about, secrets });
+  manifest.push({ file: c.file, about: c.about, secrets, ...(decoys.length && { decoys }) });
   console.log("wrote", c.file);
 }
 await browser.close();
