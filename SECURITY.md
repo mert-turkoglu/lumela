@@ -8,7 +8,7 @@ Only the latest release receives security fixes. Lumela updates itself, so pleas
 
 **Please do not open a public issue for security problems.**
 
-Report it privately with GitHub's [private vulnerability reporting](https://github.com/tw4/lumela/security/advisories/new).
+Report it privately with GitHub's [private vulnerability reporting](https://github.com/mert-turkoglu/lumela/security/advisories/new).
 Include the version, your operating system, steps to reproduce and the impact you expect.
 
 You can expect an acknowledgement within a few days. We will keep you updated while we

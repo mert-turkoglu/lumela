@@ -29,7 +29,7 @@ Ham bir ekran görüntüsü paylaşmak için çoğu zaman yeterince iyi görünm
 
 ## İndir
 
-Sisteminize uygun kurulum dosyasını [son sürümden](https://github.com/tw4/lumela/releases/latest) indirin:
+Sisteminize uygun kurulum dosyasını [son sürümden](https://github.com/mert-turkoglu/lumela/releases/latest) indirin:
 
 | Sistem | Dosya |
 |---|---|
@@ -40,8 +40,8 @@ Sisteminize uygun kurulum dosyasını [son sürümden](https://github.com/tw4/lu
 Ya da bir paket yöneticisiyle kurun:
 
 ```bash
-brew trust tw4/tap && brew install --cask tw4/tap/lumela                             # macOS (Homebrew)
-scoop install https://raw.githubusercontent.com/tw4/lumela/main/packaging/scoop/lumela.json   # Windows (Scoop)
+brew trust mert-turkoglu/tap && brew install --cask mert-turkoglu/tap/lumela                             # macOS (Homebrew)
+scoop install https://raw.githubusercontent.com/mert-turkoglu/lumela/main/packaging/scoop/lumela.json   # Windows (Scoop)
 ```
 
 Lumela yeni sürümleri arka planda kontrol eder ve tek tıkla güncelleme sunar: indirir, imzayı doğrular, kurar ve yeniden başlar. Kaldırıp yeniden indirmenize gerek kalmaz. Linux'ta bu AppImage ile çalışır; `.deb` ile güncelleme butonu sürüm sayfasını açar.

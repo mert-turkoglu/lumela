@@ -1,11 +1,11 @@
 cask "lumela" do
-  version "0.3.0"
-  sha256 "f4432c7e8b5c47a4062593a8ae837f06fbb2481c7b5bdf4a6d8dc6499eceb83e"
+  version "0.3.1"
+  sha256 "190c84e71d528db8c90b80dfb21ffdc18ba1df0f389aeb7d7bfdf68c56e0be7e"
 
-  url "https://github.com/tw4/lumela/releases/download/v#{version}/Lumela_#{version}_universal.dmg"
+  url "https://github.com/mert-turkoglu/lumela/releases/download/v#{version}/Lumela_#{version}_universal.dmg"
   name "Lumela"
   desc "Screenshot tool: capture, beautify, annotate, redact and copy text"
-  homepage "https://github.com/tw4/lumela"
+  homepage "https://github.com/mert-turkoglu/lumela"
 
   livecheck do
     url :url

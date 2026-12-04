@@ -29,7 +29,7 @@
 
 ## Скачать
 
-Скачайте установщик для своей системы из [последнего релиза](https://github.com/tw4/lumela/releases/latest):
+Скачайте установщик для своей системы из [последнего релиза](https://github.com/mert-turkoglu/lumela/releases/latest):
 
 | Система | Файл |
 |---|---|
@@ -40,8 +40,8 @@
 Или установите через менеджер пакетов:
 
 ```bash
-brew trust tw4/tap && brew install --cask tw4/tap/lumela                             # macOS (Homebrew)
-scoop install https://raw.githubusercontent.com/tw4/lumela/main/packaging/scoop/lumela.json   # Windows (Scoop)
+brew trust mert-turkoglu/tap && brew install --cask mert-turkoglu/tap/lumela                             # macOS (Homebrew)
+scoop install https://raw.githubusercontent.com/mert-turkoglu/lumela/main/packaging/scoop/lumela.json   # Windows (Scoop)
 ```
 
 Lumela проверяет новые версии в фоне и предлагает обновиться в один клик: скачивает, проверяет подпись, устанавливает и перезапускается. Ничего не нужно удалять и скачивать заново. В Linux это работает с AppImage; для `.deb` кнопка обновления открывает страницу релиза.

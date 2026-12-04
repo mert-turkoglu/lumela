@@ -1,7 +1,7 @@
 {
   "name": "lumela",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -40,9 +40,9 @@
   "license": "GPL-3.0-or-later",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tw4/lumela.git"
+    "url": "https://github.com/mert-turkoglu/lumela.git"
   },
-  "homepage": "https://github.com/tw4/lumela",
+  "homepage": "https://github.com/mert-turkoglu/lumela",
   "keywords": [
     "screenshot",
     "screenshot-tool",

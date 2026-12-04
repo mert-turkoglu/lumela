@@ -9,7 +9,7 @@ export type UpdateState =
   | { kind: "error"; message: string };
 
 /** Where people download a version by hand (e.g. a `.deb` install on Linux). */
-export const RELEASES_URL = "https://github.com/tw4/lumela/releases/latest";
+export const RELEASES_URL = "https://github.com/mert-turkoglu/lumela/releases/latest";
 
 /** The app usually lives in the tray for days, so look again every few hours. */
 export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;

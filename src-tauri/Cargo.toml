@@ -1,10 +1,10 @@
 [package]
 name = "lumela"
-version = "0.3.0"
+version = "0.3.1"
 description = "Lumela: capture, beautify, annotate, redact and share screenshots"
 authors = ["Lumela contributors"]
 license = "GPL-3.0-or-later"
-repository = "https://github.com/tw4/lumela"
+repository = "https://github.com/mert-turkoglu/lumela"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

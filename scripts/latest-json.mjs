@@ -5,7 +5,7 @@
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-const REPO = "tw4/lumela";
+const REPO = "mert-turkoglu/lumela";
 
 /** Which built file feeds which updater platform, and which extra files are published as plain downloads. */
 export const PATTERNS = {

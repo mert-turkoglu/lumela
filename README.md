@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tw4/lumela/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/tw4/lumela?display_name=tag&sort=semver&color=db2777"></a>
-  <a href="https://github.com/tw4/lumela/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/tw4/lumela/total?color=db2777"></a>
-  <a href="https://github.com/tw4/lumela/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tw4/lumela/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/mert-turkoglu/lumela/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/mert-turkoglu/lumela?display_name=tag&sort=semver&color=db2777"></a>
+  <a href="https://github.com/mert-turkoglu/lumela/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/mert-turkoglu/lumela/total?color=db2777"></a>
+  <a href="https://github.com/mert-turkoglu/lumela/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mert-turkoglu/lumela/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555">
   <a href="https://tauri.app"><img alt="Built with Tauri" src="https://img.shields.io/badge/built%20with-Tauri%202-24c8db"></a>
@@ -48,7 +48,7 @@ If Lumela saves you some manual blurring, a ⭐ on GitHub helps other people fin
 
 ## Download
 
-Get the installer for your system from the [latest release](https://github.com/tw4/lumela/releases/latest):
+Get the installer for your system from the [latest release](https://github.com/mert-turkoglu/lumela/releases/latest):
 
 | System | File |
 |---|---|
@@ -59,11 +59,11 @@ Get the installer for your system from the [latest release](https://github.com/t
 Or install it with a package manager:
 
 ```bash
-brew trust tw4/tap && brew install --cask tw4/tap/lumela                             # macOS (Homebrew)
-scoop install https://raw.githubusercontent.com/tw4/lumela/main/packaging/scoop/lumela.json   # Windows (Scoop)
+brew trust mert-turkoglu/tap && brew install --cask mert-turkoglu/tap/lumela                             # macOS (Homebrew)
+scoop install https://raw.githubusercontent.com/mert-turkoglu/lumela/main/packaging/scoop/lumela.json   # Windows (Scoop)
 ```
 
-winget (`tw4.Lumela`) is under review in [microsoft/winget-pkgs#476618](https://github.com/microsoft/winget-pkgs/pull/476618).
+winget (`MertTurkoglu.Lumela`) is under review in [microsoft/winget-pkgs#476618](https://github.com/microsoft/winget-pkgs/pull/476618).
 
 Lumela checks for new versions in the background and offers a one-click update: it downloads, checks the signature, installs and restarts, so there is nothing to uninstall or download again. On Linux this works with the AppImage; with the `.deb` the update button opens the release page.
 
@@ -129,7 +129,7 @@ Capture shortcuts can be changed in **Settings → Shortcuts**. On macOS use <kb
 Requirements: [Node.js](https://nodejs.org) 20+, [Rust](https://rustup.rs) (stable) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system.
 
 ```bash
-git clone https://github.com/tw4/lumela.git
+git clone https://github.com/mert-turkoglu/lumela.git
 cd lumela
 npm install
 npm run tauri dev      # run the app in development mode

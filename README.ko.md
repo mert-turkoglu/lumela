@@ -29,7 +29,7 @@
 
 ## 다운로드
 
-[최신 릴리스](https://github.com/tw4/lumela/releases/latest)에서 사용 중인 시스템용 설치 파일을 받으세요.
+[최신 릴리스](https://github.com/mert-turkoglu/lumela/releases/latest)에서 사용 중인 시스템용 설치 파일을 받으세요.
 
 | 시스템 | 파일 |
 |---|---|
@@ -40,8 +40,8 @@
 패키지 관리자로도 설치할 수 있습니다.
 
 ```bash
-brew trust tw4/tap && brew install --cask tw4/tap/lumela                             # macOS (Homebrew)
-scoop install https://raw.githubusercontent.com/tw4/lumela/main/packaging/scoop/lumela.json   # Windows (Scoop)
+brew trust mert-turkoglu/tap && brew install --cask mert-turkoglu/tap/lumela                             # macOS (Homebrew)
+scoop install https://raw.githubusercontent.com/mert-turkoglu/lumela/main/packaging/scoop/lumela.json   # Windows (Scoop)
 ```
 
 Lumela는 스스로 업데이트되며, 모든 업데이트는 설치 전에 서명을 확인합니다.

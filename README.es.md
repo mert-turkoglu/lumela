@@ -29,7 +29,7 @@ Una captura sin editar rara vez se ve lo bastante bien para compartirla. Lumela 
 
 ## Descarga
 
-Descarga el instalador para tu sistema desde la [última versión](https://github.com/tw4/lumela/releases/latest):
+Descarga el instalador para tu sistema desde la [última versión](https://github.com/mert-turkoglu/lumela/releases/latest):
 
 | Sistema | Archivo |
 |---|---|
@@ -40,8 +40,8 @@ Descarga el instalador para tu sistema desde la [última versión](https://githu
 O instálalo con un gestor de paquetes:
 
 ```bash
-brew trust tw4/tap && brew install --cask tw4/tap/lumela                             # macOS (Homebrew)
-scoop install https://raw.githubusercontent.com/tw4/lumela/main/packaging/scoop/lumela.json   # Windows (Scoop)
+brew trust mert-turkoglu/tap && brew install --cask mert-turkoglu/tap/lumela                             # macOS (Homebrew)
+scoop install https://raw.githubusercontent.com/mert-turkoglu/lumela/main/packaging/scoop/lumela.json   # Windows (Scoop)
 ```
 
 Lumela busca nuevas versiones en segundo plano y ofrece actualizar con un clic: descarga, comprueba la firma, instala y se reinicia, sin desinstalar ni volver a descargar nada. En Linux funciona con el AppImage; con el `.deb`, el botón de actualizar abre la página de la versión.

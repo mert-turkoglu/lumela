@@ -1,8 +1,8 @@
 name: Packages
 
-# After a release is published: point the Homebrew cask (tw4/homebrew-tap) and the Scoop
+# After a release is published: point the Homebrew cask (mert-turkoglu/homebrew-tap) and the Scoop
 # manifest at it, and open a winget-pkgs pull request for the new version.
-# Secrets: HOMEBREW_TAP_DEPLOY_KEY (write deploy key of tw4/homebrew-tap),
+# Secrets: HOMEBREW_TAP_DEPLOY_KEY (write deploy key of mert-turkoglu/homebrew-tap),
 #          WINGET_TOKEN (classic PAT with public_repo, used to open the winget-pkgs PR).
 on:
   release:
@@ -49,14 +49,14 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add packaging
           git diff --cached --quiet || { git commit -m "Packages: ${TAG}"; git push origin HEAD:main; }
-      - name: Push the cask to tw4/homebrew-tap
+      - name: Push the cask to mert-turkoglu/homebrew-tap
         env:
           DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
           if [ -z "$DEPLOY_KEY" ]; then echo "::warning::HOMEBREW_TAP_DEPLOY_KEY not set, skipping the tap"; exit 0; fi
           install -m 600 /dev/null ~/tap_key && printf '%s\n' "$DEPLOY_KEY" > ~/tap_key
           export GIT_SSH_COMMAND="ssh -i ~/tap_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          git clone --depth 1 git@github.com:tw4/homebrew-tap.git tap
+          git clone --depth 1 git@github.com:mert-turkoglu/homebrew-tap.git tap
           cp packaging/homebrew/lumela.rb tap/Casks/lumela.rb
           cd tap
           git config user.name "github-actions[bot]"
@@ -80,8 +80,8 @@ jobs:
       - uses: vedantmgoyal9/winget-releaser@v2
         if: steps.token.outputs.ok == 'true'
         with:
-          identifier: tw4.Lumela
+          identifier: MertTurkoglu.Lumela
           release-tag: ${{ env.TAG }}
           installers-regex: '_x64-setup\.exe$'
           token: ${{ secrets.WINGET_TOKEN }}
-          fork-user: tw4
+          fork-user: mert-turkoglu

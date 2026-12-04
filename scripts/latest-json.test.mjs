@@ -37,7 +37,7 @@ describe("release plan", () => {
     expect(Object.keys(p.latest.platforms).sort()).toEqual(["darwin-aarch64", "darwin-x86_64", "linux-x86_64", "windows-x86_64"]);
     expect(p.latest.platforms["windows-x86_64"]).toEqual({
       signature: "sig-of-a/windows/nsis/Lumela_0.2.0_x64-setup.exe.sig",
-      url: "https://github.com/tw4/lumela/releases/download/v0.2.0/Lumela_0.2.0_x64-setup.exe",
+      url: "https://github.com/mert-turkoglu/lumela/releases/download/v0.2.0/Lumela_0.2.0_x64-setup.exe",
     });
     expect(p.latest.notes).toBe("Lumela v0.2.0");
   });

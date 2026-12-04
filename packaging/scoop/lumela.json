@@ -1,12 +1,12 @@
 {
-    "version": "0.3.0",
+    "version": "0.3.1",
     "description": "Screenshot tool: capture, beautify, annotate, redact and copy text",
-    "homepage": "https://github.com/tw4/lumela",
+    "homepage": "https://github.com/mert-turkoglu/lumela",
     "license": "GPL-3.0-or-later",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/tw4/lumela/releases/download/v0.3.0/Lumela_0.3.0_x64-setup.exe",
-            "hash": "af35f9876f854ec0d3f04d8e492fdd5420d44c576f738f19f450a23c8d2e7251"
+            "url": "https://github.com/mert-turkoglu/lumela/releases/download/v0.3.1/Lumela_0.3.1_x64-setup.exe",
+            "hash": "b5832cb389063a8894f140d55bcd321c86d3172fab580ff5847cf66c8e67c6b8"
         }
     },
     "installer": {
@@ -22,7 +22,7 @@
     "autoupdate": {
         "architecture": {
             "64bit": {
-                "url": "https://github.com/tw4/lumela/releases/download/v$version/Lumela_$version_x64-setup.exe"
+                "url": "https://github.com/mert-turkoglu/lumela/releases/download/v$version/Lumela_$version_x64-setup.exe"
             }
         }
     }

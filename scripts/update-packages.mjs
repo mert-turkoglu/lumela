@@ -18,7 +18,7 @@ writeFileSync(cask, rb);
 const scoop = "packaging/scoop/lumela.json";
 const json = readFileSync(scoop, "utf8")
   .replace(/("version": )"[^"]*"/, `$1"${version}"`)
-  .replace(/("url": )"[^"$]*\/v[^"$]*"/, `$1"https://github.com/tw4/lumela/releases/download/v${version}/Lumela_${version}_x64-setup.exe"`)
+  .replace(/("url": )"[^"$]*\/v[^"$]*"/, `$1"https://github.com/mert-turkoglu/lumela/releases/download/v${version}/Lumela_${version}_x64-setup.exe"`)
   .replace(/("hash": )"[^"]*"/, `$1"${exeSha.toLowerCase()}"`);
 JSON.parse(json);
 writeFileSync(scoop, json);

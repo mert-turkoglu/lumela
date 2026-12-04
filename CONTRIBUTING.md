@@ -4,9 +4,9 @@ Thanks for helping! Every contribution counts: bug reports, ideas, translations,
 
 ## Ways to help
 
-- **Report a bug** with the [bug report form](https://github.com/tw4/lumela/issues/new?template=bug_report.yml). Steps to reproduce and your OS version help a lot.
-- **Suggest a feature** with the [feature request form](https://github.com/tw4/lumela/issues/new?template=feature_request.yml).
-- **Pick an issue** labelled [`good first issue`](https://github.com/tw4/lumela/labels/good%20first%20issue) or [`help wanted`](https://github.com/tw4/lumela/labels/help%20wanted).
+- **Report a bug** with the [bug report form](https://github.com/mert-turkoglu/lumela/issues/new?template=bug_report.yml). Steps to reproduce and your OS version help a lot.
+- **Suggest a feature** with the [feature request form](https://github.com/mert-turkoglu/lumela/issues/new?template=feature_request.yml).
+- **Pick an issue** labelled [`good first issue`](https://github.com/mert-turkoglu/lumela/labels/good%20first%20issue) or [`help wanted`](https://github.com/mert-turkoglu/lumela/labels/help%20wanted).
 - **Translate** the app into your language (see below).
 
 ## Development setup
@@ -15,7 +15,7 @@ Thanks for helping! Every contribution counts: bug reports, ideas, translations,
    [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS.
 2. Clone and run:
    ```bash
-   git clone https://github.com/tw4/lumela.git
+   git clone https://github.com/mert-turkoglu/lumela.git
    cd lumela
    npm install
    npm run tauri dev

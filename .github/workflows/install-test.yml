@@ -62,8 +62,8 @@ jobs:
           # already exited (seen with winget 1.11), so only validate here and run the exact
           # command winget uses (installer + "/S"). The winget-pkgs pipeline does the real install test.
           $v = "${{ steps.tag.outputs.version }}"
-          $url = (Select-String -Path "$dir\tw4.Lumela.installer.yaml" -Pattern "InstallerUrl: (.+)").Matches[0].Groups[1].Value.Trim()
-          $sha = (Select-String -Path "$dir\tw4.Lumela.installer.yaml" -Pattern "InstallerSha256: (.+)").Matches[0].Groups[1].Value.Trim()
+          $url = (Select-String -Path "$dir\MertTurkoglu.Lumela.installer.yaml" -Pattern "InstallerUrl: (.+)").Matches[0].Groups[1].Value.Trim()
+          $sha = (Select-String -Path "$dir\MertTurkoglu.Lumela.installer.yaml" -Pattern "InstallerSha256: (.+)").Matches[0].Groups[1].Value.Trim()
           Invoke-WebRequest $url -OutFile setup.exe
           if ((Get-FileHash setup.exe -Algorithm SHA256).Hash -ne $sha) { throw "InstallerSha256 does not match $url" }
           $p = Start-Process .\setup.exe -ArgumentList "/S" -Wait -PassThru
@@ -137,8 +137,8 @@ jobs:
       - name: Install (Homebrew cask)
         if: matrix.method == 'homebrew'
         run: |
-          brew trust tw4/tap || true
-          brew install --cask tw4/tap/lumela
+          brew trust mert-turkoglu/tap || true
+          brew install --cask mert-turkoglu/tap/lumela
           echo "--- quarantine attribute after install (expected: none)"
           xattr -l /Applications/Lumela.app | grep -c quarantine || true
 
