@@ -6,6 +6,7 @@ mod permissions;
 mod redact;
 mod settings;
 mod shortcuts;
+mod stitch;
 
 use std::sync::Mutex;
 use std::time::Duration;
