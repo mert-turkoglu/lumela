@@ -352,14 +352,14 @@ fn email_pieces(words: &[Word], k: usize, used: &[bool]) -> Option<usize> {
 
 /// Words that say the number after them is a phone number.
 const PHONE_LABELS: &[&str] = &[
-    "phone", "tel", "telephone", "mobile", "mob", "cell", "cellphone", "gsm", "whatsapp", "fax", "telefon", "telefonu",
+    "phone", "tel", "telephone", "mobile", "mob", "cellphone", "gsm", "whatsapp", "fax", "telefon", "telefonu",
     "telefone", "telefono", "tlf", "cep", "handy", "mobil", "téléphone",
 ];
 /// Words that may sit between a label and the number ("Phone number: …").
 const PHONE_FILLERS: &[&str] = &["number", "no", "nr", "num", "numara", "numarası"];
 
-/// Dates, IPv4 addresses and versions, and figures grouped in thousands ("1.234.567"): digit groups that are
-/// not phone numbers, even after a label.
+/// Dates, IPv4 addresses and versions, and figures grouped in thousands ("1.234.567", also with a sign in
+/// front: "+20.000.000"): digit groups that are not phone numbers, even after a label.
 static NOT_A_PHONE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"^\d{4}[-./]\d{1,2}[-./]\d{1,2}$",
@@ -369,6 +369,14 @@ static NOT_A_PHONE: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .unwrap()
 });
+
+/// A `+` followed by a first group of more than three digits and then another group ("+1234 5678"): country
+/// codes are never longer, so this is a count or a diff stat. One long group ("+905321234567") is fine.
+fn country_code_too_long(raw: &str) -> bool {
+    let Some(rest) = raw.strip_prefix('+') else { return false };
+    let mut groups = rest.split(|c: char| !c.is_ascii_digit()).filter(|g| !g.is_empty());
+    matches!((groups.next(), groups.next()), (Some(first), Some(_)) if first.len() > 3)
+}
 
 fn word_in(text: &str, list: &[&str]) -> bool {
     let t = text.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
@@ -442,7 +450,7 @@ fn phone_hits(words: &[Word], used: &[bool]) -> Runs {
                 raw.push(' ');
             }
             raw.push_str(p);
-            if digits >= min && !NOT_A_PHONE.is_match(&raw) {
+            if digits >= min && !NOT_A_PHONE.is_match(raw.trim_start_matches('+')) && !country_code_too_long(&raw) {
                 best = Some(k);
             }
         }
@@ -1246,6 +1254,9 @@ mod tests {
         assert_eq!(phones(&["+44", "20", "7946", "0958"]), vec!["+44 20 7946 0958"]);
         assert_eq!(phones(&["+905321234567"]), vec!["+905321234567"]);
         assert_eq!(phones(&["+1-555-0100"]), vec!["+1-555-0100"]);
+        // A country code of one to three digits, and a long first group when it is the whole number.
+        assert_eq!(phones(&["+353", "1", "234", "5678"]), vec!["+353 1 234 5678"]);
+        assert_eq!(phones(&["+1", "555", "0100"]), vec!["+1 555 0100"]);
         assert_eq!(phones(&["+44", "(0)", "20", "7946", "0958"]), vec!["+44 (0) 20 7946 0958"]);
         // A full stop that ends the sentence is not part of the number but its word is covered.
         assert_eq!(phones(&["Reach", "us", "+44", "20", "7946", "0958."]), vec!["+44 20 7946 0958."]);
@@ -1318,6 +1329,17 @@ mod tests {
             // A plus that is not a country code.
             &["Score", "+12", "and", "+3"],
             &["x", "+1.5"],
+            // Thousands-grouped figures with a sign in front.
+            &["Revenue", "+20.000.000", "TL"],
+            &["+12.345.678"],
+            &["Phone:", "+20.000.000"],
+            // A first group after the plus longer than a country code: diff stats and dashboards.
+            &["Delta", "+1234", "5678"],
+            &["Delta", "+1234", "5678", "9012"],
+            &["Phone:", "+1234", "5678"],
+            // "cell" is not a label: spreadsheet text.
+            &["Cell", "1234", "5678"],
+            &["Cell:", "1234", "5678"],
         ] {
             assert!(phones(w).is_empty(), "{w:?} should not be a phone number: {:?}", phones(w));
         }
