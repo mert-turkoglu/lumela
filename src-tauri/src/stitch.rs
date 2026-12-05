@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn single_frame_is_returned_unchanged() {
         let f = page(60, 1);
-        assert!(same(&stitch(&[f.clone()]), &f));
+        assert!(same(&stitch(std::slice::from_ref(&f)), &f));
     }
 
     #[test]
