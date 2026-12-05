@@ -420,6 +420,117 @@
     ]
   },
   {
+    "file": "contact-card.png",
+    "about": "A contact card: phone numbers with a country code or a label, beside dates, an order number, prices and a version that are not phone numbers",
+    "secrets": [
+      {
+        "category": "phone",
+        "text": "+44 20 7946 0958",
+        "rects": [
+          [
+            76,
+            56,
+            122,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "phone",
+        "text": "(212) 555-0142",
+        "rects": [
+          [
+            74,
+            89,
+            101,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "phone",
+        "text": "0532 123 45 67",
+        "rects": [
+          [
+            49,
+            122,
+            104,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "phone",
+        "text": "+90 532 123 45 67",
+        "rects": [
+          [
+            65,
+            155,
+            126,
+            17
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "#20261130",
+        "rects": [
+          [
+            69,
+            188,
+            75,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "2026-11-30",
+        "rects": [
+          [
+            62,
+            221,
+            78,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "30.11.2026",
+        "rects": [
+          [
+            58,
+            254,
+            75,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "1.234,56 EUR",
+        "rects": [
+          [
+            63,
+            287,
+            93,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "2.14.3",
+        "rects": [
+          [
+            80,
+            320,
+            42,
+            17
+          ]
+        ]
+      }
+    ]
+  },
+  {
     "file": "wrapped.png",
     "about": "A narrow column where an IBAN and a key wrap onto the next line",
     "secrets": [
