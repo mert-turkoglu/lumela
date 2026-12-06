@@ -32,13 +32,12 @@ pub fn stitch(frames: &[RgbaImage]) -> RgbaImage {
 
 /// Like [`stitch`] with a custom height limit.
 pub fn stitch_with_max_height(frames: &[RgbaImage], max_height: u32) -> RgbaImage {
-    let Some(first) = frames.first() else {
-        return RgbaImage::new(0, 0);
+    // The first frame with pixels sets the size. An empty frame (a window that was still
+    // opening) must not hide the frames after it.
+    let Some(first) = frames.iter().find(|f| f.width() > 0 && f.height() > 0) else {
+        return frames.first().cloned().unwrap_or_else(|| RgbaImage::new(0, 0));
     };
     let (width, height) = first.dimensions();
-    if width == 0 || height == 0 {
-        return first.clone();
-    }
 
     // Keep frames of the same size and drop frames equal to the previous one (the end of the
     // page, or a scroll that did not move anything).
@@ -133,7 +132,7 @@ fn signatures(img: &RgbaImage, first_row: usize, rows: usize, buckets: usize) ->
         for b in 0..buckets {
             let (x0, x1) = (b * w / buckets, (b + 1) * w / buckets);
             let mut sum = 0u32;
-            for px in row[x0 * 4..x1 * 4].chunks_exact(4) {
+            for px in row[x0 * 4..x1 * 4].as_chunks::<4>().0 {
                 sum += (px[0] as u32 * 299 + px[1] as u32 * 587 + px[2] as u32 * 114) / 1000;
             }
             out.push((sum / (x1 - x0).max(1) as u32) as u16);
@@ -312,5 +311,269 @@ mod tests {
         let out = stitch_with_max_height(&frames, 250);
         assert_eq!(out.height(), 250);
         assert!(same(&out, &rows(&p, 0, 250)));
+    }
+
+    // ---- inputs at the edges
+
+    fn solid(width: u32, height: u32, v: u8) -> RgbaImage {
+        RgbaImage::from_pixel(width, height, Rgba([v, v, v, 255]))
+    }
+
+    /// Adds `delta` (wrapping inside 0..=255 is avoided) to every colour channel.
+    fn shifted(img: &RgbaImage, delta: i16) -> RgbaImage {
+        let mut out = img.clone();
+        for px in out.pixels_mut() {
+            for c in 0..3 {
+                px[c] = (px[c] as i16 + delta).clamp(0, 255) as u8;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_first_frame_without_pixels_is_returned_as_is() {
+        let empty = RgbaImage::new(0, 0);
+        assert_eq!(stitch(&[empty]).dimensions(), (0, 0));
+        let flat = RgbaImage::new(W, 0);
+        assert_eq!(stitch(&[flat]).dimensions(), (W, 0));
+    }
+
+    #[test]
+    fn empty_frames_before_real_ones_are_skipped() {
+        // A capture can produce an empty frame first (window still opening). It must not hide
+        // the frames that follow.
+        let p = page(160, 20);
+        let out = stitch(&[RgbaImage::new(0, 0), rows(&p, 0, 100), rows(&p, 60, 100)]);
+        assert!(same(&out, &p));
+        let out = stitch(&[RgbaImage::new(W, 0), rows(&p, 0, 100), rows(&p, 60, 100)]);
+        assert!(same(&out, &p));
+    }
+
+    #[test]
+    fn only_identical_frames_give_one_frame() {
+        let f = page(80, 21);
+        assert!(same(&stitch(&[f.clone(), f.clone(), f.clone()]), &f));
+    }
+
+    #[test]
+    fn a_repeated_frame_in_the_middle_adds_nothing() {
+        let p = page(220, 22);
+        let a = rows(&p, 0, 100);
+        let b = rows(&p, 60, 100);
+        let c = rows(&p, 120, 100);
+        let out = stitch(&[a, b.clone(), b.clone(), c]);
+        assert!(same(&out, &p));
+    }
+
+    #[test]
+    fn frames_narrower_than_the_signature_buckets() {
+        // Fewer columns than SIGNATURE_BUCKETS: one bucket per column.
+        let full = page(160, 23);
+        let p = image::imageops::crop_imm(&full, 0, 0, 5, 160).to_image();
+        let part = |y| image::imageops::crop_imm(&p, 0, y, 5, 100).to_image();
+        let out = stitch(&[part(0), part(60)]);
+        assert!(same(&out, &p));
+    }
+
+    #[test]
+    fn widths_that_do_not_divide_into_buckets() {
+        let mut state = 0x1234_5678_u64;
+        let mut p = RgbaImage::new(101, 170);
+        for px in p.pixels_mut() {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let v = state.to_le_bytes();
+            *px = Rgba([v[0], v[1], v[2], 255]);
+        }
+        let part = |y| image::imageops::crop_imm(&p, 0, y, 101, 100).to_image();
+        assert!(same(&stitch(&[part(0), part(70)]), &p));
+    }
+
+    #[test]
+    fn a_one_row_scroll_is_found() {
+        let p = page(101, 24);
+        assert!(same(&stitch(&[rows(&p, 0, 100), rows(&p, 1, 100)]), &p));
+    }
+
+    #[test]
+    fn the_smallest_overlap_that_is_still_matched() {
+        // region = 100, min_overlap = 100 / 8 = 12: a scroll of 88 still lines up.
+        let p = page(188, 25);
+        assert!(same(&stitch(&[rows(&p, 0, 100), rows(&p, 88, 100)]), &p));
+    }
+
+    #[test]
+    fn an_overlap_below_the_minimum_is_appended() {
+        // Scroll of 97 leaves 3 shared rows, below the 12 needed: the frame is added whole.
+        let p = page(197, 26);
+        let a = rows(&p, 0, 100);
+        let b = rows(&p, 97, 100);
+        let out = stitch(&[a.clone(), b.clone()]);
+        assert!(same(&out, &concat(&[a, b])));
+    }
+
+    #[test]
+    fn tiny_frames_still_stitch() {
+        // Height 6: the minimum overlap of 4 rows is used.
+        let p = page(8, 27);
+        assert!(same(&stitch(&[rows(&p, 0, 6), rows(&p, 2, 6)]), &p));
+    }
+
+    #[test]
+    fn a_sticky_header_alone() {
+        let content = page(300, 28);
+        let header = page(10, 29);
+        let frame = |y: u32| concat(&[header.clone(), rows(&content, y, 90)]);
+        let out = stitch(&[frame(0), frame(70), frame(140)]);
+        assert!(same(&out, &concat(&[header.clone(), rows(&content, 0, 230)])));
+    }
+
+    #[test]
+    fn a_sticky_footer_alone() {
+        let content = page(300, 30);
+        let footer = page(10, 31);
+        let frame = |y: u32| concat(&[rows(&content, y, 90), footer.clone()]);
+        let out = stitch(&[frame(0), frame(70), frame(140)]);
+        assert!(same(&out, &concat(&[rows(&content, 0, 230), footer.clone()])));
+    }
+
+    #[test]
+    fn a_footer_is_kept_when_the_height_limit_cuts_the_content() {
+        let content = page(400, 32);
+        let header = page(10, 33);
+        let footer = page(10, 34);
+        let frame = |y: u32| concat(&[header.clone(), rows(&content, y, 80), footer.clone()]);
+        let frames = [frame(0), frame(60), frame(120), frame(180)];
+        let out = stitch_with_max_height(&frames, 150);
+        assert_eq!(out.height(), 150);
+        assert!(same(&out, &concat(&[header.clone(), rows(&content, 0, 130), footer.clone()])));
+    }
+
+    #[test]
+    fn a_limit_smaller_than_one_frame_cuts_the_first_frame() {
+        let p = page(160, 35);
+        let out = stitch_with_max_height(&[rows(&p, 0, 100), rows(&p, 60, 100)], 40);
+        assert!(same(&out, &rows(&p, 0, 40)));
+    }
+
+    #[test]
+    fn a_zero_limit_gives_an_empty_image_of_the_frame_width() {
+        let p = page(160, 36);
+        let out = stitch_with_max_height(&[rows(&p, 0, 100), rows(&p, 60, 100)], 0);
+        assert_eq!(out.dimensions(), (W, 0));
+    }
+
+    #[test]
+    fn the_default_limit_is_max_height() {
+        // Enough tall, non-overlapping frames to pass 32 000 rows.
+        let frames: Vec<_> = (0..70).map(|i| page(500, 100 + i)).collect();
+        let out = stitch(&frames);
+        assert_eq!(out.height(), MAX_HEIGHT);
+        assert!(same(&rows(&out, 0, 500), &frames[0]));
+    }
+
+    #[test]
+    fn mostly_identical_frames_are_not_taken_for_sticky_bars() {
+        // Only 10 of 100 rows differ: header + footer would be 90 % of the frame, above the 75 %
+        // guard, so nothing is treated as sticky and the frames line up as content.
+        let bg = solid(W, 100, 240);
+        let mut a = bg.clone();
+        let mut b = bg.clone();
+        let noise = page(10, 37);
+        image::imageops::replace(&mut a, &noise, 0, 45);
+        image::imageops::replace(&mut b, &noise, 0, 40);
+        let out = stitch(&[a.clone(), b]);
+        assert_eq!(out.width(), W);
+        assert!(out.height() >= 100, "the first frame is always kept");
+        assert!(same(&rows(&out, 0, 100), &a));
+    }
+
+    #[test]
+    fn uniform_brightness_noise_is_tolerated() {
+        // A frame re-encoded slightly brighter (±2 per channel) still lines up.
+        let p = page(160, 38);
+        let out = stitch(&[rows(&p, 0, 100), shifted(&rows(&p, 60, 100), 2)]);
+        assert_eq!(out.dimensions(), (W, 160));
+        assert!(same(&rows(&out, 0, 100), &rows(&p, 0, 100)));
+    }
+
+    #[test]
+    fn a_large_change_in_the_overlap_is_not_aligned() {
+        // Every pixel of the second frame is much brighter: no scroll fits, so it is appended.
+        let p = page(160, 39);
+        let a = rows(&p, 0, 100);
+        let b = shifted(&rows(&p, 60, 100), 120);
+        let out = stitch(&[a.clone(), b.clone()]);
+        assert!(same(&out, &concat(&[a, b])));
+    }
+
+    #[test]
+    fn alpha_does_not_affect_alignment() {
+        let p = page(160, 40);
+        let mut b = rows(&p, 60, 100);
+        for px in b.pixels_mut() {
+            px[3] = 128;
+        }
+        let out = stitch(&[rows(&p, 0, 100), b]);
+        assert_eq!(out.height(), 160);
+    }
+
+    #[test]
+    fn scrolling_back_up_does_not_panic() {
+        // Not supported yet (the manual-scroll step will handle it): the frame is appended.
+        let p = page(160, 41);
+        let out = stitch(&[rows(&p, 60, 100), rows(&p, 0, 100)]);
+        assert_eq!(out.width(), W);
+        assert!(out.height() >= 100);
+    }
+
+    #[test]
+    fn output_is_independent_of_frames_of_other_widths() {
+        let p = page(160, 42);
+        let wide = RgbaImage::new(W * 2, 100);
+        let out = stitch(&[rows(&p, 0, 100), wide, rows(&p, 60, 100)]);
+        assert!(same(&out, &p));
+    }
+
+    #[test]
+    fn signatures_average_each_bucket() {
+        // Two columns black, two columns white, two buckets: averages 0 and 255.
+        let mut img = RgbaImage::new(4, 1);
+        for x in 2..4 {
+            img.put_pixel(x, 0, Rgba([255, 255, 255, 255]));
+        }
+        assert_eq!(signatures(&img, 0, 1, 2), vec![0, 255]);
+    }
+
+    #[test]
+    fn signatures_weigh_green_more_than_red_and_blue() {
+        let mut img = RgbaImage::new(3, 1);
+        img.put_pixel(0, 0, Rgba([255, 0, 0, 255]));
+        img.put_pixel(1, 0, Rgba([0, 255, 0, 255]));
+        img.put_pixel(2, 0, Rgba([0, 0, 255, 255]));
+        let s = signatures(&img, 0, 1, 3);
+        assert!(s[1] > s[0] && s[0] > s[2], "{s:?}");
+    }
+
+    #[test]
+    fn find_scroll_prefers_the_smallest_exact_match() {
+        // A repeating pattern matches at 0 and at its period; the smaller scroll wins.
+        let buckets = 1;
+        let prev: Vec<u16> = (0..20).map(|i| (i % 5) as u16 * 40).collect();
+        assert_eq!(find_scroll(&prev, &prev, 20, buckets, 4), Some(0));
+    }
+
+    #[test]
+    fn find_scroll_returns_none_without_a_match() {
+        let prev: Vec<u16> = (0..20).map(|i| i as u16 * 10).collect();
+        let next: Vec<u16> = (0..20).map(|i| 1000 + i as u16 * 7).collect();
+        assert_eq!(find_scroll(&prev, &next, 20, 1, 4), None);
+    }
+
+    #[test]
+    fn sticky_rows_needs_two_frames() {
+        let f = page(20, 43);
+        assert_eq!(sticky_rows(&[&f], W as usize, 20), (0, 0));
     }
 }
