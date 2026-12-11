@@ -202,7 +202,9 @@ export default function AnnotationLayer(props: AnnotationLayerProps) {
 
     const group = populate(layer, annotations.filter((a) => a.id !== editingId), L, rc);
     const byId = new Map(annotations.map((a) => [a.id, a]));
-    const nodes = group.getChildren() as Konva.Shape[];
+    // Redactions live in an image-anchored clip group, so use the annotation nodes
+    // inside those wrappers as well as ordinary top-level annotations.
+    const nodes = group.find(".annotation") as Konva.Shape[];
     const selectedNodes = nodes.filter((n) => selected.includes(n.id()));
 
     // ---- dragging (select tool only); moves the whole selection together
@@ -236,7 +238,10 @@ export default function AnnotationLayer(props: AnnotationLayerProps) {
 
     // ---- resize with the transformer (one undo step per resize)
     ui.destroyChildren();
-    const transformable = tool === "select" ? selectedNodes.filter((n) => byId.get(n.id())?.kind !== "arrow") : [];
+    const transformable = tool === "select" ? selectedNodes.filter((n) => {
+      const a = byId.get(n.id());
+      return a?.kind !== "arrow";
+    }) : [];
     // Text and step markers only scale evenly (font size, circle radius).
     const uniform = transformable.length > 0 && transformable.every((n) => {
       const kind = byId.get(n.id())?.kind;

@@ -199,19 +199,42 @@ export function buildNode(a: Annotation, rc: RenderContext | null): Konva.Shape 
         },
       });
     }
-    case "redact":
-      if (a.mode === "solid" || !rc) {
-        return new Konva.Rect({ ...common, x: a.x, y: a.y, width: a.w, height: a.h, fill: a.color });
-      }
-      return new Konva.Image({ ...common, x: a.x, y: a.y, width: a.w, height: a.h, image: redactCanvas(a, rc) });
+    case "redact": {
+      // Keep the complete box as the node geometry. populate() clips it to the image,
+      // so dragging and resizing never replace the stored box with its visible slice.
+      const at = { x: a.x, y: a.y, width: a.w, height: a.h };
+      if (a.mode === "solid" || !rc) return new Konva.Rect({ ...common, ...at, fill: a.color });
+      const img = redactCanvas(a, rc);
+      return new Konva.Image({
+        ...common, ...at, image: img,
+      });
+    }
   }
+}
+
+/** Builds a full-size redaction node inside an image-anchored clipping group. */
+export function buildClippedRedaction(a: RedactAnn, rc: RenderContext): Konva.Group {
+  const clip = new Konva.Group({ clip: { x: 0, y: 0, width: rc.crop.w, height: rc.crop.h } });
+  const annotation = new Konva.Group({
+    id: a.id, name: "annotation", x: a.x, y: a.y, width: a.w, height: a.h,
+  });
+  const node = buildNode(a, rc);
+  node.position({ x: 0, y: 0 });
+  node.id("");
+  node.name("redaction");
+  annotation.add(node);
+  clip.add(annotation);
+  return clip;
 }
 
 /** Fills `layer` with the annotations, placed at the screenshot's position in the layout. */
 export function populate(layer: Konva.Layer, annotations: Annotation[], L: Layout, rc: RenderContext | null): Konva.Group {
   layer.destroyChildren();
   const group = new Konva.Group({ x: L.image.x, y: L.image.y, name: "annotations" });
-  for (const a of annotations) group.add(buildNode(a, rc));
+  for (const a of annotations) {
+    if (a.kind === "redact" && rc) group.add(buildClippedRedaction(a, rc));
+    else group.add(buildNode(a, rc));
+  }
   layer.add(group);
   return group;
 }
