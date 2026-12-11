@@ -421,7 +421,7 @@
   },
   {
     "file": "contact-card.png",
-    "about": "A contact card: phone numbers with a country code or a label, beside dates, an order number, prices and a version that are not phone numbers",
+    "about": "A contact card: phone numbers with a country code or a label, including long groups after the code, beside dates, an order number, prices, a version and a score that are not phone numbers",
     "secrets": [
       {
         "category": "phone",
@@ -470,15 +470,50 @@
             17
           ]
         ]
+      },
+      {
+        "category": "phone",
+        "text": "+49 30 12345678",
+        "rects": [
+          [
+            70,
+            188,
+            117,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "phone",
+        "text": "+44 7700 900123",
+        "rects": [
+          [
+            103,
+            221,
+            117,
+            17
+          ]
+        ]
       }
     ],
     "decoys": [
+      {
+        "text": "+3 1234 5678",
+        "rects": [
+          [
+            70,
+            254,
+            92,
+            17
+          ]
+        ]
+      },
       {
         "text": "#20261130",
         "rects": [
           [
             69,
-            188,
+            287,
             75,
             17
           ]
@@ -489,7 +524,7 @@
         "rects": [
           [
             62,
-            221,
+            320,
             78,
             17
           ]
@@ -500,7 +535,7 @@
         "rects": [
           [
             58,
-            254,
+            353,
             75,
             17
           ]
@@ -511,7 +546,7 @@
         "rects": [
           [
             63,
-            287,
+            386,
             93,
             17
           ]
@@ -522,7 +557,7 @@
         "rects": [
           [
             80,
-            320,
+            419,
             42,
             17
           ]

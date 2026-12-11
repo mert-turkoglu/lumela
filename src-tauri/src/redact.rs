@@ -353,7 +353,7 @@ fn email_pieces(words: &[Word], k: usize, used: &[bool]) -> Option<usize> {
 /// Words that say the number after them is a phone number.
 const PHONE_LABELS: &[&str] = &[
     "phone", "tel", "telephone", "mobile", "mob", "cellphone", "gsm", "whatsapp", "fax", "telefon", "telefonu",
-    "telefone", "telefono", "tlf", "cep", "handy", "mobil", "téléphone",
+    "telefone", "telefono", "tlf", "cep", "handy", "mobil", "téléphone", "tél",
 ];
 /// Words that may sit between a label and the number ("Phone number: …").
 const PHONE_FILLERS: &[&str] = &["number", "no", "nr", "num", "numara", "numarası"];
@@ -370,12 +370,20 @@ static NOT_A_PHONE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-/// A `+` followed by a first group of more than three digits and then another group ("+1234 5678"): country
-/// codes are never longer, so this is a count or a diff stat. One long group ("+905321234567") is fine.
-fn country_code_too_long(raw: &str) -> bool {
+/// A `+` and a first group that cannot be a country code, with more groups after it ("+1234 5678", "+12 345 678",
+/// "+3 1234 5678"): a count, a diff stat or a figure. Codes have 1 to 3 digits, and the only ones that start
+/// with a 1 or a 7 are "+1" and "+7", so a lone digit must be one of those. One long group ("+905321234567")
+/// is the whole number and is not checked.
+fn not_a_country_code(raw: &str) -> bool {
     let Some(rest) = raw.strip_prefix('+') else { return false };
     let mut groups = rest.split(|c: char| !c.is_ascii_digit()).filter(|g| !g.is_empty());
-    matches!((groups.next(), groups.next()), (Some(first), Some(_)) if first.len() > 3)
+    let (Some(first), Some(_)) = (groups.next(), groups.next()) else { return false };
+    let valid = match first.len() {
+        1 => matches!(first, "1" | "7"),
+        2 | 3 => !first.starts_with(['1', '7']),
+        _ => false,
+    };
+    !valid
 }
 
 fn word_in(text: &str, list: &[&str]) -> bool {
@@ -391,9 +399,11 @@ fn phone_piece(text: &str) -> Option<&str> {
     ok.then_some(t)
 }
 
-/// A group of up to four digits sitting right beside the one before it.
-fn phone_group(prev: &Word, w: &Word, piece: &str) -> bool {
-    w.x - (prev.x + prev.w) <= prev.h.max(w.h) && !piece.starts_with('+') && piece.split(|c: char| !c.is_ascii_digit()).all(|g| g.len() <= 4)
+/// A group sitting right beside the one before it: up to four digits, or any length in a number with a country
+/// code ("+49 30 12345678", "+44 7700 900123"), where the 15 digit limit ends the number.
+fn phone_group(prev: &Word, w: &Word, piece: &str, plus: bool) -> bool {
+    let beside = w.x - (prev.x + prev.w) <= prev.h.max(w.h);
+    beside && !piece.starts_with('+') && (plus || piece.split(|c: char| !c.is_ascii_digit()).all(|g| g.len() <= 4))
 }
 
 /// The rest of a word after an attached label ("Tel:+90 …" gives "+90").
@@ -421,8 +431,9 @@ fn phone_start<'a>(words: &'a [Word], used: &[bool], i: usize) -> Option<(usize,
 }
 
 /// Phone numbers, as runs of words. A number is written in groups ("+44 20 7946 0958", "(555) 123-4567") of up to
-/// four digits and has 7 to 15 digits in all (E.164 allows at most 15); a country code alone needs 8. Dates,
-/// versions, IPs and thousands-grouped figures are not numbers. A run ends at the longest prefix that passes.
+/// four digits, or longer ones after a country code, and has 7 to 15 digits in all (E.164 allows at most 15); a
+/// country code alone needs 8. Dates, versions, IPs and thousands-grouped figures are not numbers. A run ends at
+/// the longest prefix that passes.
 fn phone_hits(words: &[Word], used: &[bool]) -> Runs {
     let mut out = Vec::new();
     let mut i = 0;
@@ -439,7 +450,7 @@ fn phone_hits(words: &[Word], used: &[bool]) -> Runs {
         for k in first..words.len() {
             let t = if k == first { text } else { words[k].text.as_str() };
             let Some(p) = phone_piece(t) else { break };
-            if used[k] || (k > first && (solid || !phone_group(&words[k - 1], &words[k], p))) {
+            if used[k] || (k > first && (solid || !phone_group(&words[k - 1], &words[k], p, text.starts_with('+')))) {
                 break;
             }
             digits += p.chars().filter(char::is_ascii_digit).count();
@@ -450,7 +461,7 @@ fn phone_hits(words: &[Word], used: &[bool]) -> Runs {
                 raw.push(' ');
             }
             raw.push_str(p);
-            if digits >= min && !NOT_A_PHONE.is_match(raw.trim_start_matches('+')) && !country_code_too_long(&raw) {
+            if digits >= min && !NOT_A_PHONE.is_match(raw.trim_start_matches('+')) && !not_a_country_code(&raw) {
                 best = Some(k);
             }
         }
@@ -1257,7 +1268,14 @@ mod tests {
         // A country code of one to three digits, and a long first group when it is the whole number.
         assert_eq!(phones(&["+353", "1", "234", "5678"]), vec!["+353 1 234 5678"]);
         assert_eq!(phones(&["+1", "555", "0100"]), vec!["+1 555 0100"]);
+        assert_eq!(phones(&["+7", "495", "123", "45", "67"]), vec!["+7 495 123 45 67"]);
         assert_eq!(phones(&["+44", "(0)", "20", "7946", "0958"]), vec!["+44 (0) 20 7946 0958"]);
+        // After a country code the groups can be long: a German landline, a UK mobile, a Spanish number in one piece.
+        assert_eq!(phones(&["+49", "30", "12345678"]), vec!["+49 30 12345678"]);
+        assert_eq!(phones(&["+44", "7700", "900123"]), vec!["+44 7700 900123"]);
+        assert_eq!(phones(&["+34", "912345678"]), vec!["+34 912345678"]);
+        assert_eq!(phones(&["+91", "9876543210"]), vec!["+91 9876543210"]);
+        assert_eq!(phones(&["Phone:", "+49", "30", "12345678"]), vec!["+49 30 12345678"]);
         // A full stop that ends the sentence is not part of the number but its word is covered.
         assert_eq!(phones(&["Reach", "us", "+44", "20", "7946", "0958."]), vec!["+44 20 7946 0958."]);
     }
@@ -1272,12 +1290,15 @@ mod tests {
         assert_eq!(phones(&["Cep", "Telefonu:", "0532", "123", "45", "67"]), vec!["0532 123 45 67"]);
         assert_eq!(phones(&["Phone", "number:", "555", "0100"]), vec!["555 0100"]);
         assert_eq!(phones(&["Phone:", "+44", "20", "7946", "0958"]), vec!["+44 20 7946 0958"]);
+        assert_eq!(phones(&["Tél:", "01", "23", "45", "67", "89"]), vec!["01 23 45 67 89"]);
+        assert_eq!(phones(&["TÉL.", "0123456789"]), vec!["0123456789"]);
     }
 
     #[test]
     fn phone_label_in_the_same_word_is_found() {
         let l = line(&["Tel:+905321234567", "Phone:555-0100,"]);
         assert_eq!(phones_in(&l), vec!["Tel:+905321234567", "Phone:555-0100,"]);
+        assert_eq!(phones(&["Tél:0123456789"]), vec!["Tél:0123456789"]);
     }
 
     #[test]
@@ -1337,6 +1358,12 @@ mod tests {
             &["Delta", "+1234", "5678"],
             &["Delta", "+1234", "5678", "9012"],
             &["Phone:", "+1234", "5678"],
+            // A first group that is not a country code: no code of one digit but 1 and 7, none starting with 1 or 7 otherwise.
+            &["+12", "345", "678"],
+            &["+100", "200", "300"],
+            &["Score:", "+3", "1234", "5678"],
+            &["Phone:", "+12", "345", "678"],
+            &["+71", "234", "5678"],
             // "cell" is not a label: spreadsheet text.
             &["Cell", "1234", "5678"],
             &["Cell:", "1234", "5678"],
@@ -1352,6 +1379,10 @@ mod tests {
         // Other words end the number, and a long group is not one of its groups.
         assert_eq!(phones(&["Tel", "555", "0100", "ext", "12"]), vec!["555 0100"]);
         assert_eq!(phones(&["Tel", "555", "0100", "12345"]), vec!["555 0100"]);
+        // Without a country code a long group is still not part of the number.
+        assert_eq!(phones(&["Phone:", "030", "1234", "12345678"]), vec!["030 1234"]);
+        // A number with a country code stops at 15 digits, however its groups are cut.
+        assert_eq!(phones(&["+49", "30", "12345678", "20261130"]), vec!["+49 30 12345678"]);
         assert_eq!(phones(&["+44", "20", "7946", "0958", "Ref", "1234"]), vec!["+44 20 7946 0958"]);
         // A second country code starts another number.
         assert_eq!(phones(&["+44", "20", "7946", "0958", "+90", "532", "123", "45", "67"]).len(), 2);

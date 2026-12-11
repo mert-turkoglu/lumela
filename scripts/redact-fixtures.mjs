@@ -106,13 +106,16 @@ const cases = [
   },
   {
     file: "contact-card.png",
-    about: "A contact card: phone numbers with a country code or a label, beside dates, an order number, prices and a version that are not phone numbers",
+    about: "A contact card: phone numbers with a country code or a label, including long groups after the code, beside dates, an order number, prices, a version and a score that are not phone numbers",
     html: rows([
       ["Name:", "Jane Doe"],
       ["Mobile:", S("phone", "+44 20 7946 0958")],
       ["Phone:", S("phone", "(212) 555-0142")],
       ["Tel:", S("phone", "0532 123 45 67")],
       ["GSM:", S("phone", "+90 532 123 45 67")],
+      ["Office:", S("phone", "+49 30 12345678")],
+      ["Cell phone:", S("phone", "+44 7700 900123")],
+      ["Score:", D("+3 1234 5678")],
       ["Order:", D("#20261130")],
       ["Date:", D("2026-11-30")],
       ["Due:", D("30.11.2026")],
@@ -135,7 +138,7 @@ const browser = await chromium.launch({ executablePath, headless: true });
 const manifest = [];
 for (const c of cases) {
   const scale = c.scale ?? 1;
-  const page = await browser.newPage({ deviceScaleFactor: scale, viewport: { width: 1000, height: 400 } });
+  const page = await browser.newPage({ deviceScaleFactor: scale, viewport: { width: 1000, height: 600 } });
   await page.setContent(c.html);
   const { box, secrets, decoys } = await page.evaluate(() => {
     const r = document.body.firstElementChild.getBoundingClientRect();
