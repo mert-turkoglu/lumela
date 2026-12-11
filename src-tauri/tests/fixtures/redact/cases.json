@@ -420,6 +420,152 @@
     ]
   },
   {
+    "file": "contact-card.png",
+    "about": "A contact card: phone numbers with a country code or a label, including long groups after the code, beside dates, an order number, prices, a version and a score that are not phone numbers",
+    "secrets": [
+      {
+        "category": "phone",
+        "text": "+44 20 7946 0958",
+        "rects": [
+          [
+            76,
+            56,
+            122,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "phone",
+        "text": "(212) 555-0142",
+        "rects": [
+          [
+            74,
+            89,
+            101,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "phone",
+        "text": "0532 123 45 67",
+        "rects": [
+          [
+            49,
+            122,
+            104,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "phone",
+        "text": "+90 532 123 45 67",
+        "rects": [
+          [
+            65,
+            155,
+            126,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "phone",
+        "text": "+49 30 12345678",
+        "rects": [
+          [
+            70,
+            188,
+            117,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "phone",
+        "text": "+44 7700 900123",
+        "rects": [
+          [
+            103,
+            221,
+            117,
+            17
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "+3 1234 5678",
+        "rects": [
+          [
+            70,
+            254,
+            92,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "#20261130",
+        "rects": [
+          [
+            69,
+            287,
+            75,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "2026-11-30",
+        "rects": [
+          [
+            62,
+            320,
+            78,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "30.11.2026",
+        "rects": [
+          [
+            58,
+            353,
+            75,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "1.234,56 EUR",
+        "rects": [
+          [
+            63,
+            386,
+            93,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "2.14.3",
+        "rects": [
+          [
+            80,
+            419,
+            42,
+            17
+          ]
+        ]
+      }
+    ]
+  },
+  {
     "file": "wrapped.png",
     "about": "A narrow column where an IBAN and a key wrap onto the next line",
     "secrets": [

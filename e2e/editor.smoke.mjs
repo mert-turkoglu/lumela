@@ -391,6 +391,13 @@ await sp.locator("nav button", { hasText: "Text recognition" }).click();
 const coverWith = sp.locator("label.field", { hasText: "Cover with" }).locator("select");
 check("auto redact covers with solid boxes by default", (await coverWith.inputValue()) === "solid");
 check("IBAN category can be turned on and off", (await sp.getByText("Bank account numbers (IBAN)").count()) === 1);
+// Phone numbers are off until the user turns them on, and the choice is saved.
+const phoneToggle = sp.locator("label.toggle", { hasText: "Phone numbers" }).locator("input");
+check("phone numbers are off by default", (await phoneToggle.count()) === 1 && !(await phoneToggle.isChecked()));
+await phoneToggle.check();
+const savedPhones = await sp.evaluate(() => JSON.parse(localStorage.getItem("scs.settings.v1")).state.prefs.autoRedact.phones);
+check("phone numbers can be turned on and the choice is saved", savedPhones === true, String(savedPhones));
+await phoneToggle.uncheck();
 await coverWith.selectOption("pixelate");
 const savedMode = await sp.evaluate(() => JSON.parse(localStorage.getItem("scs.settings.v1")).state.prefs.autoRedactMode);
 check("chosen cover style is saved", savedMode === "pixelate", savedMode);

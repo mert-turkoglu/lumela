@@ -1,5 +1,5 @@
-//! Finds sensitive text (emails, card numbers, IBANs, IP addresses, API keys, and the person's own
-//! words such as company or customer names) in OCR output and returns the boxes to cover.
+//! Finds sensitive text (emails, card numbers, IBANs, IP addresses, API keys, phone numbers, and the
+//! person's own words such as company or customer names) in OCR output and returns the boxes to cover.
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::ops::RangeInclusive;
@@ -18,6 +18,7 @@ pub enum Category {
     Iban,
     IpAddress,
     ApiKey,
+    Phone,
     CustomWord,
 }
 
@@ -31,6 +32,10 @@ pub struct Categories {
     pub ibans: bool,
     pub ip_addresses: bool,
     pub api_keys: bool,
+    /// Phone numbers, found only with a country code or a label such as "Phone:". Off unless asked for,
+    /// since a run of digits is often something else; missing in settings saved before they were detected.
+    #[serde(default)]
+    pub phones: bool,
     /// Words and phrases to cover wherever they appear, one entry each ("Acme Corp"). Empty
     /// entries are ignored. Missing in settings saved before the list existed.
     #[serde(default)]
@@ -39,7 +44,7 @@ pub struct Categories {
 
 impl Default for Categories {
     fn default() -> Self {
-        Self { emails: true, credit_cards: true, ibans: true, ip_addresses: true, api_keys: true, custom_words: Vec::new() }
+        Self { emails: true, credit_cards: true, ibans: true, ip_addresses: true, api_keys: true, phones: false, custom_words: Vec::new() }
     }
 }
 
@@ -345,6 +350,132 @@ fn email_pieces(words: &[Word], k: usize, used: &[bool]) -> Option<usize> {
     None
 }
 
+/// Words that say the number after them is a phone number.
+const PHONE_LABELS: &[&str] = &[
+    "phone", "tel", "telephone", "mobile", "mob", "cellphone", "gsm", "whatsapp", "fax", "telefon", "telefonu",
+    "telefone", "telefono", "tlf", "cep", "handy", "mobil", "téléphone", "tél",
+];
+/// Words that may sit between a label and the number ("Phone number: …").
+const PHONE_FILLERS: &[&str] = &["number", "no", "nr", "num", "numara", "numarası"];
+
+/// Dates, IPv4 addresses and versions, and figures grouped in thousands ("1.234.567", also with a sign in
+/// front: "+20.000.000"): digit groups that are not phone numbers, even after a label.
+static NOT_A_PHONE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"^\d{4}[-./]\d{1,2}[-./]\d{1,2}$",
+        r"|^\d{1,2}[-./]\d{1,2}[-./]\d{2,4}$",
+        r"|^\d{1,3}(?:\.\d{1,3}){3}$",
+        r"|^\d{1,3}(?:\.\d{3}){2,}$",
+    ))
+    .unwrap()
+});
+
+/// A `+` and a first group that cannot be a country code, with more groups after it ("+1234 5678", "+12 345 678",
+/// "+3 1234 5678"): a count, a diff stat or a figure. Codes have 1 to 3 digits, and the only ones that start
+/// with a 1 or a 7 are "+1" and "+7", so a lone digit must be one of those. One long group ("+905321234567")
+/// is the whole number and is not checked.
+fn not_a_country_code(raw: &str) -> bool {
+    let Some(rest) = raw.strip_prefix('+') else { return false };
+    let mut groups = rest.split(|c: char| !c.is_ascii_digit()).filter(|g| !g.is_empty());
+    let (Some(first), Some(_)) = (groups.next(), groups.next()) else { return false };
+    let valid = match first.len() {
+        1 => matches!(first, "1" | "7"),
+        2 | 3 => !first.starts_with(['1', '7']),
+        _ => false,
+    };
+    !valid
+}
+
+fn word_in(text: &str, list: &[&str]) -> bool {
+    let t = text.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    list.contains(&t.as_str())
+}
+
+/// What a word adds to a phone number: digits with the separators numbers are written with, a `+` only first.
+fn phone_piece(text: &str) -> Option<&str> {
+    let t = text.trim_end_matches(['.', ',', ';', ':']);
+    let ok = t.chars().any(|c| c.is_ascii_digit())
+        && t.char_indices().all(|(i, c)| c.is_ascii_digit() || matches!(c, '(' | ')' | '-' | '.' | '/') || (c == '+' && i == 0));
+    ok.then_some(t)
+}
+
+/// A group sitting right beside the one before it: up to four digits, or any length in a number with a country
+/// code ("+49 30 12345678", "+44 7700 900123"), where the 15 digit limit ends the number.
+fn phone_group(prev: &Word, w: &Word, piece: &str, plus: bool) -> bool {
+    let beside = w.x - (prev.x + prev.w) <= prev.h.max(w.h);
+    beside && !piece.starts_with('+') && (plus || piece.split(|c: char| !c.is_ascii_digit()).all(|g| g.len() <= 4))
+}
+
+/// The rest of a word after an attached label ("Tel:+90 …" gives "+90").
+fn after_label(text: &str) -> Option<&str> {
+    let (label, rest) = text.split_once([':', '='])?;
+    (!label.is_empty() && label.chars().all(|c| c.is_alphabetic() || c == '.') && word_in(label, PHONE_LABELS)).then_some(rest)
+}
+
+/// Where a phone number starts at word `i`: the index of its first word, that word's text from the number on,
+/// and whether a label vouched for it. The label is the word before the number, or sits in front of it in the
+/// same word. Without one the number needs a `+` and a country code.
+fn phone_start<'a>(words: &'a [Word], used: &[bool], i: usize) -> Option<(usize, &'a str, bool)> {
+    let t = words[i].text.as_str();
+    if let Some(p) = after_label(t).and_then(phone_piece) {
+        return Some((i, p, true));
+    }
+    if word_in(t, PHONE_LABELS) {
+        let j = if words.get(i + 1).is_some_and(|w| word_in(&w.text, PHONE_FILLERS)) { i + 2 } else { i + 1 };
+        let w = words.get(j)?;
+        let p = phone_piece(&w.text)?;
+        let beside = w.x - (words[j - 1].x + words[j - 1].w) <= words[j - 1].h.max(w.h);
+        return (!used[j] && beside).then_some((j, p, true));
+    }
+    phone_piece(t).filter(|p| p.starts_with('+')).map(|p| (i, p, false))
+}
+
+/// Phone numbers, as runs of words. A number is written in groups ("+44 20 7946 0958", "(555) 123-4567") of up to
+/// four digits, or longer ones after a country code, and has 7 to 15 digits in all (E.164 allows at most 15); a
+/// country code alone needs 8. Dates, versions, IPs and thousands-grouped figures are not numbers. A run ends at
+/// the longest prefix that passes.
+fn phone_hits(words: &[Word], used: &[bool]) -> Runs {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let start = if used[i] { None } else { phone_start(words, used, i) };
+        let Some((first, text, labelled)) = start else {
+            i += 1;
+            continue;
+        };
+        let min = if labelled { 7 } else { 8 };
+        let (mut digits, mut raw, mut best) = (0, String::new(), None);
+        // One long group ("+905321234567") is the whole number.
+        let solid = phone_piece(text).is_some_and(|p| p.split(|c: char| !c.is_ascii_digit()).any(|g| g.len() > 4));
+        for k in first..words.len() {
+            let t = if k == first { text } else { words[k].text.as_str() };
+            let Some(p) = phone_piece(t) else { break };
+            if used[k] || (k > first && (solid || !phone_group(&words[k - 1], &words[k], p, text.starts_with('+')))) {
+                break;
+            }
+            digits += p.chars().filter(char::is_ascii_digit).count();
+            if digits > 15 {
+                break;
+            }
+            if k > first {
+                raw.push(' ');
+            }
+            raw.push_str(p);
+            if digits >= min && !NOT_A_PHONE.is_match(raw.trim_start_matches('+')) && !not_a_country_code(&raw) {
+                best = Some(k);
+            }
+        }
+        match best {
+            Some(end) => {
+                out.push(first..=end);
+                i = end + 1;
+            }
+            None => i += 1,
+        }
+    }
+    out
+}
+
 /// The custom word list as words, cleaned like the OCR words ("Acme Corp." is `["acme", "corp"]`),
 /// longer phrases first, so "Acme Corp" is one box rather than "Acme" and "Corp" apart.
 fn custom_entries(words: &[String]) -> Vec<Vec<String>> {
@@ -503,6 +634,10 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
                 }
                 hits.push(hit(c, &idx.iter().map(|&j| &line.words[j]).collect::<Vec<_>>()));
             }
+        }
+        if cats.phones {
+            let runs = phone_hits(&line.words, used);
+            cover(&mut hits, used, &line.words, Category::Phone, runs);
         }
         if !custom.is_empty() {
             hits.extend(custom_word_hits(&line.words, &custom, used));
@@ -895,7 +1030,8 @@ mod tests {
     }
 
     /// Synthetic screenshots from scripts/redact-fixtures.mjs (small text, dark and mixed
-    /// themes, scaled displays, text cut off at the edge, wrapped values), read the way the app
+    /// themes, scaled displays, text cut off at the edge, wrapped values, a contact card with phone numbers
+    /// and lookalike decoys), read the way the app
     /// reads them (`ocr::recognize`). Every secret's pixels must end up under boxes of its
     /// category, however the engine spells the text. All misses are listed together, with
     /// what OCR read. Set LUMELA_TEST_TESSERACT=1 to also run tesseract on macOS or Windows.
@@ -916,10 +1052,18 @@ mod tests {
             known_misses: BTreeMap<String, String>,
         }
         #[derive(Deserialize)]
+        struct Decoy {
+            text: String,
+            rects: Vec<[f32; 4]>,
+        }
+        #[derive(Deserialize)]
         struct Case {
             file: String,
             about: String,
             secrets: Vec<Secret>,
+            /// Plain text that looks a little like a secret: no box of any category may cover it.
+            #[serde(default)]
+            decoys: Vec<Decoy>,
         }
 
         let platform = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "vision" } else { "tesseract" };
@@ -939,8 +1083,16 @@ mod tests {
                 let ocr = recognize_with(engine.as_ref(), &img, Some(lang), *upscale)
                     .or_else(|_| recognize_with(engine.as_ref(), &img, None, *upscale))
                     .unwrap();
-                let hits = detect(&ocr, Categories::default());
+                let hits = detect(&ocr, phone_cats());
                 let mut misses = Vec::new();
+                for decoy in &case.decoys {
+                    for &[x, y, w, h] in &decoy.rects {
+                        let covered = covered_width(&hits, x, y, w, h);
+                        if covered > 0.35 * h {
+                            misses.push(format!("{:?} is not a secret but {covered:.0} of {w:.0} px on the line x={x:.0}..{:.0} y={y:.0} is covered", decoy.text, x + w));
+                        }
+                    }
+                }
                 for secret in &case.secrets {
                     for &[x, y, w, h] in &secret.rects {
                         let uncovered = uncovered_width(&hits, secret.category, x, y, w, h);
@@ -971,6 +1123,16 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    }
+
+    /// How much of the line from (x, y) of width `w` and height `h`, taken through its middle,
+    /// a box of any category covers.
+    fn covered_width(hits: &[Hit], x: f32, y: f32, w: f32, h: f32) -> f32 {
+        let mid = y + h / 2.0;
+        hits.iter()
+            .filter(|b| b.y <= mid && mid <= b.y + b.h)
+            .map(|b| ((b.x + b.w).min(x + w) - b.x.max(x)).max(0.0))
+            .fold(0.0, f32::max)
     }
 
     /// How much of the line from (x, y) of width `w` and height `h`, taken through its middle,
@@ -1074,5 +1236,203 @@ mod tests {
         assert!(cats.custom_words.is_empty());
         assert!(cats.ibans);
         assert!(!cats.credit_cards);
+        // Phone numbers stay off for settings saved before they were detected.
+        assert!(!cats.phones);
+    }
+
+    fn phone_cats() -> Categories {
+        Categories { phones: true, ..Default::default() }
+    }
+
+    /// The texts under phone number boxes, one string per box, with phone numbers turned on.
+    fn phones_in(l: &Line) -> Vec<String> {
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, phone_cats());
+        hits.iter()
+            .filter(|h| h.category == Category::Phone)
+            .map(|h| l.words.iter().filter(|w| covers(h, w)).map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "))
+            .collect()
+    }
+
+    fn phones(words: &[&str]) -> Vec<String> {
+        phones_in(&line(words))
+    }
+
+    // The numbers below are reserved for fiction: +44 20 7946 0xxx, 555-01xx, and Turkish-style made-up ones.
+
+    #[test]
+    fn phone_with_a_country_code_is_found_in_any_grouping() {
+        assert_eq!(phones(&["Call", "+90", "532", "123", "45", "67", "now"]), vec!["+90 532 123 45 67"]);
+        assert_eq!(phones(&["+44", "20", "7946", "0958"]), vec!["+44 20 7946 0958"]);
+        assert_eq!(phones(&["+905321234567"]), vec!["+905321234567"]);
+        assert_eq!(phones(&["+1-555-0100"]), vec!["+1-555-0100"]);
+        // A country code of one to three digits, and a long first group when it is the whole number.
+        assert_eq!(phones(&["+353", "1", "234", "5678"]), vec!["+353 1 234 5678"]);
+        assert_eq!(phones(&["+1", "555", "0100"]), vec!["+1 555 0100"]);
+        assert_eq!(phones(&["+7", "495", "123", "45", "67"]), vec!["+7 495 123 45 67"]);
+        assert_eq!(phones(&["+44", "(0)", "20", "7946", "0958"]), vec!["+44 (0) 20 7946 0958"]);
+        // After a country code the groups can be long: a German landline, a UK mobile, a Spanish number in one piece.
+        assert_eq!(phones(&["+49", "30", "12345678"]), vec!["+49 30 12345678"]);
+        assert_eq!(phones(&["+44", "7700", "900123"]), vec!["+44 7700 900123"]);
+        assert_eq!(phones(&["+34", "912345678"]), vec!["+34 912345678"]);
+        assert_eq!(phones(&["+91", "9876543210"]), vec!["+91 9876543210"]);
+        assert_eq!(phones(&["Phone:", "+49", "30", "12345678"]), vec!["+49 30 12345678"]);
+        // A full stop that ends the sentence is not part of the number but its word is covered.
+        assert_eq!(phones(&["Reach", "us", "+44", "20", "7946", "0958."]), vec!["+44 20 7946 0958."]);
+    }
+
+    #[test]
+    fn phone_after_a_label_is_found_without_a_country_code() {
+        assert_eq!(phones(&["Phone:", "(555)", "123-4567"]), vec!["(555) 123-4567"]);
+        assert_eq!(phones(&["Tel", "0532", "123", "45", "67"]), vec!["0532 123 45 67"]);
+        assert_eq!(phones(&["Mobile:", "555-0123"]), vec!["555-0123"]);
+        assert_eq!(phones(&["GSM:", "5321234567"]), vec!["5321234567"]);
+        assert_eq!(phones(&["Telefon:", "0532", "123", "45", "67"]), vec!["0532 123 45 67"]);
+        assert_eq!(phones(&["Cep", "Telefonu:", "0532", "123", "45", "67"]), vec!["0532 123 45 67"]);
+        assert_eq!(phones(&["Phone", "number:", "555", "0100"]), vec!["555 0100"]);
+        assert_eq!(phones(&["Phone:", "+44", "20", "7946", "0958"]), vec!["+44 20 7946 0958"]);
+        assert_eq!(phones(&["Tél:", "01", "23", "45", "67", "89"]), vec!["01 23 45 67 89"]);
+        assert_eq!(phones(&["TÉL.", "0123456789"]), vec!["0123456789"]);
+    }
+
+    #[test]
+    fn phone_label_in_the_same_word_is_found() {
+        let l = line(&["Tel:+905321234567", "Phone:555-0100,"]);
+        assert_eq!(phones_in(&l), vec!["Tel:+905321234567", "Phone:555-0100,"]);
+        assert_eq!(phones(&["Tél:0123456789"]), vec!["Tél:0123456789"]);
+    }
+
+    #[test]
+    fn a_label_is_not_covered_only_the_number() {
+        let l = line(&["Phone:", "555", "0100", "Fax:", "555", "0101"]);
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, phone_cats());
+        assert_eq!(hits.len(), 2, "{hits:?}");
+        assert!(!covers(&hits[0], &l.words[0]) && covers(&hits[0], &l.words[1]) && covers(&hits[0], &l.words[2]));
+        assert!(!covers(&hits[1], &l.words[3]) && covers(&hits[1], &l.words[5]));
+    }
+
+    #[test]
+    fn digits_without_a_label_or_country_code_are_not_a_phone_number() {
+        for w in [
+            &["Call", "0532", "123", "45", "67"][..],
+            &["(555)", "123-4567"],
+            &["555-0123"],
+            &["5321234567"],
+            &["Order", "20261130", "1234", "5678"],
+            &["Invoice", "10045672"],
+        ] {
+            assert!(phones(w).is_empty(), "{w:?} should not be a phone number: {:?}", phones(w));
+        }
+    }
+
+    #[test]
+    fn dates_times_versions_money_and_ids_are_not_phone_numbers() {
+        for w in [
+            // Not labelled, so they need a country code, and none has one.
+            &["Date:", "2026-11-30"][..],
+            &["Due", "30.11.2026"],
+            &["Due", "11/30/2026"],
+            &["Time", "12:30:45"],
+            &["Version", "v1.2.3"],
+            &["Build", "1.2.3.4"],
+            &["Total:", "1.234,56", "EUR"],
+            &["Price", "1.234.567"],
+            &["Order", "#12345678"],
+            &["Session", "id", "20261130123045"],
+            &["Tel", "support", "is", "open", "9", "to", "5"],
+            // Labelled, but not a phone number.
+            &["Phone:", "2026-11-30"],
+            &["Tel:", "30.11.2026"],
+            &["Phone:", "10.24.8.130"],
+            &["Phone:", "1.234.567"],
+            &["Phone:", "123456"],
+            &["Phone:", "12345678901234567"],
+            &["Phone:", "none"],
+            // A plus that is not a country code.
+            &["Score", "+12", "and", "+3"],
+            &["x", "+1.5"],
+            // Thousands-grouped figures with a sign in front.
+            &["Revenue", "+20.000.000", "TL"],
+            &["+12.345.678"],
+            &["Phone:", "+20.000.000"],
+            // A first group after the plus longer than a country code: diff stats and dashboards.
+            &["Delta", "+1234", "5678"],
+            &["Delta", "+1234", "5678", "9012"],
+            &["Phone:", "+1234", "5678"],
+            // A first group that is not a country code: no code of one digit but 1 and 7, none starting with 1 or 7 otherwise.
+            &["+12", "345", "678"],
+            &["+100", "200", "300"],
+            &["Score:", "+3", "1234", "5678"],
+            &["Phone:", "+12", "345", "678"],
+            &["+71", "234", "5678"],
+            // "cell" is not a label: spreadsheet text.
+            &["Cell", "1234", "5678"],
+            &["Cell:", "1234", "5678"],
+        ] {
+            assert!(phones(w).is_empty(), "{w:?} should not be a phone number: {:?}", phones(w));
+        }
+    }
+
+    #[test]
+    fn a_number_stops_before_what_follows_it() {
+        // More than 15 digits would not be a phone number: the last group is left out.
+        assert_eq!(phones(&["+44", "20", "7946", "0958", "2026"]), vec!["+44 20 7946 0958"]);
+        // Other words end the number, and a long group is not one of its groups.
+        assert_eq!(phones(&["Tel", "555", "0100", "ext", "12"]), vec!["555 0100"]);
+        assert_eq!(phones(&["Tel", "555", "0100", "12345"]), vec!["555 0100"]);
+        // Without a country code a long group is still not part of the number.
+        assert_eq!(phones(&["Phone:", "030", "1234", "12345678"]), vec!["030 1234"]);
+        // A number with a country code stops at 15 digits, however its groups are cut.
+        assert_eq!(phones(&["+49", "30", "12345678", "20261130"]), vec!["+49 30 12345678"]);
+        assert_eq!(phones(&["+44", "20", "7946", "0958", "Ref", "1234"]), vec!["+44 20 7946 0958"]);
+        // A second country code starts another number.
+        assert_eq!(phones(&["+44", "20", "7946", "0958", "+90", "532", "123", "45", "67"]).len(), 2);
+    }
+
+    #[test]
+    fn a_number_is_not_joined_to_a_group_in_another_column() {
+        let mut l = line(&["Phone:", "555", "0100", "2026"]);
+        l.words[3].x += 300.0;
+        assert_eq!(phones_in(&l), vec!["555 0100"]);
+    }
+
+    #[test]
+    fn a_number_far_from_its_label_is_not_labelled() {
+        let mut l = line(&["Phone", "555", "0100"]);
+        for w in &mut l.words[1..] {
+            w.x += 300.0;
+        }
+        assert!(phones_in(&l).is_empty());
+    }
+
+    #[test]
+    fn phone_numbers_are_off_unless_asked_for() {
+        assert!(!Categories::default().phones);
+        let l = line(&["Phone:", "555", "0100", "+44", "20", "7946", "0958"]);
+        assert!(detect(&OcrResult { lines: vec![l] }, Categories::default()).is_empty());
+    }
+
+    #[test]
+    fn other_categories_keep_what_they_found() {
+        // A card number, an IP address and an email after a label stay what they are.
+        let l = line(&["Phone:", "4111", "1111", "1111", "1111"]);
+        let hits = detect(&OcrResult { lines: vec![l] }, phone_cats());
+        assert_eq!(hits.iter().map(|h| h.category).collect::<Vec<_>>(), vec![Category::CreditCard]);
+        let hits = detect(&OcrResult { lines: vec![line(&["Phone:", "10.24.8.130"])] }, phone_cats());
+        assert_eq!(hits.iter().map(|h| h.category).collect::<Vec<_>>(), vec![Category::IpAddress]);
+        let hits = detect(&OcrResult { lines: vec![line(&["Tel:", "jane@example.com"])] }, phone_cats());
+        assert_eq!(hits.iter().map(|h| h.category).collect::<Vec<_>>(), vec![Category::Email]);
+    }
+
+    #[test]
+    fn a_contact_card_gets_a_box_per_number_and_nothing_else() {
+        let l = line(&["Jane", "Doe", "Phone:", "+44", "20", "7946", "0958", "Date:", "2026-11-30", "Total:", "1.234,56"]);
+        assert_eq!(phones_in(&l), vec!["+44 20 7946 0958"]);
+    }
+
+    #[test]
+    fn the_phone_category_is_called_phone_in_json() {
+        assert_eq!(serde_json::to_string(&Category::Phone).unwrap(), "\"phone\"");
+        let cats: Categories = serde_json::from_str(r#"{"emails":true,"creditCards":true,"ipAddresses":true,"apiKeys":true,"phones":true}"#).unwrap();
+        assert!(cats.phones);
     }
 }
