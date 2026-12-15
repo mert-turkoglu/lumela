@@ -53,10 +53,12 @@ export interface OcrResult { lines: OcrLine[] }
 export interface OcrLanguage { tag: string; name: string }
 export interface RedactCategories {
   emails: boolean; creditCards: boolean; ibans: boolean; ipAddresses: boolean; apiKeys: boolean;
+  /** Phone numbers with a country code or a label such as "Phone:". */
+  phones: boolean;
   /** Words and phrases to cover, one per entry, as typed (blank entries are ignored). */
   customWords: string[];
 }
-export interface SensitiveHit { category: "email" | "credit-card" | "iban" | "ip-address" | "api-key" | "custom-word"; x: number; y: number; w: number; h: number }
+export interface SensitiveHit { category: "email" | "credit-card" | "iban" | "ip-address" | "api-key" | "phone" | "custom-word"; x: number; y: number; w: number; h: number }
 
 export const ocrCurrent = (language: string) => invoke<OcrResult>("ocr_current", { language });
 export const ocrLanguages = () => invoke<OcrLanguage[]>("ocr_languages");

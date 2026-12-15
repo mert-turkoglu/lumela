@@ -67,7 +67,7 @@ export const en = {
     cancel: "Cancel",
     finishFirst: "Apply or cancel the auto redact check first",
     categories: {
-      email: "Email", "credit-card": "Card number", iban: "IBAN", "ip-address": "IP address", "api-key": "API key",
+      email: "Email", "credit-card": "Card number", iban: "IBAN", "ip-address": "IP address", "api-key": "API key", phone: "Phone number",
       "custom-word": "Custom word", manual: "Added",
     },
   },
@@ -181,7 +181,7 @@ export const en = {
     ocrLanguage: "Recognition language",
     ocrSystem: "System languages",
     autoRedact: "Auto redaction",
-    categories: { emails: "Email addresses", creditCards: "Credit card numbers", ibans: "Bank account numbers (IBAN)", ipAddresses: "IP addresses", apiKeys: "API keys and tokens" },
+    categories: { emails: "Email addresses", creditCards: "Credit card numbers", ibans: "Bank account numbers (IBAN)", ipAddresses: "IP addresses", apiKeys: "API keys and tokens", phones: "Phone numbers (with a country code or a label)" },
     customWords: "Custom words",
     customWordsHint: "One word or phrase per line, such as a company or customer name, a project code or a hostname. Case does not matter, and acme also covers acme-prod-db.",
     autoRedactMode: "Cover with",

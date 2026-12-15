@@ -57,6 +57,12 @@ describe("settings saved by older versions", () => {
     expect(prefs.autoRedact.customWords).toEqual(["acme"]);
   });
 
+  it("leave phone numbers off, and keep them on for users who turned them on", () => {
+    const old = { prefs: { autoRedact: { emails: true, creditCards: true, ibans: true, ipAddresses: true, apiKeys: true, customWords: [] } } };
+    expect(merge(old).prefs.autoRedact.phones).toBe(false);
+    expect(merge({ prefs: { autoRedact: { phones: true } } }).prefs.autoRedact.phones).toBe(true);
+  });
+
   it("keep a cover style the user chose", () => {
     expect(merge({ prefs: { autoRedactMode: "blur" } }).prefs.autoRedactMode).toBe("blur");
   });
