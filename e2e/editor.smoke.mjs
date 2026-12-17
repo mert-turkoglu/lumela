@@ -331,6 +331,91 @@ await page.waitForTimeout(400);
 check("custom watermark is drawn when enabled", (await bottomRight()) !== plain);
 await shot("10-watermark");
 
+// Pin: the editor sends the rendered result to a pin window, which moves, resizes, fades and closes.
+const pe = await browser.newPage({ viewport: { width: 1500, height: 950 }, locale: "en-US" });
+const peLogs = [];
+pe.on("pageerror", (e) => errors.push(String(e)));
+pe.on("console", (m) => peLogs.push(m.text()));
+await pe.addInitScript(() => {
+  localStorage.setItem("scs.settings.v1", JSON.stringify({
+    state: { beautify: { autoBalance: false, autoBackground: false, padding: 10, inset: 0, ratio: "auto" } }, version: 0,
+  }));
+});
+await pe.goto(url);
+await pe.waitForSelector(".annotation-layer canvas", { timeout: 15000 });
+const pinButton = pe.locator(".toolbar button", { hasText: /^Pin$/ });
+check("the editor has a Pin button", (await pinButton.count()) === 1 && (await pinButton.isEnabled()));
+await pinButton.click();
+await pe.waitForFunction(() => window.__lastExport?.cmd === "pin_image", null, { timeout: 5000 });
+const pinLog = peLogs.find((l) => l.includes("[mock] pin_image"));
+check("Pin sends the rendered result's pixels", pinLog?.endsWith(String(LW * LH * 4)), pinLog);
+check("Pin says how to close it", (await pe.locator(".toast").textContent()).includes("Pinned on top"));
+const pinsBefore = peLogs.filter((l) => l.includes("[mock] pin_image")).length;
+await pe.keyboard.press("Control+p");
+await pe.waitForTimeout(300);
+check("Ctrl+P pins too, and several pins can be open", peLogs.filter((l) => l.includes("[mock] pin_image")).length === pinsBefore + 1);
+await pe.locator("button", { hasText: "Auto redact" }).click();
+await pe.waitForSelector(".review-bar", { timeout: 5000 });
+check("pinning waits for the auto redact check", await pinButton.isDisabled());
+await pe.keyboard.press("Escape");
+await pe.close();
+
+const pw = await browser.newPage({ viewport: { width: 480, height: 300 }, screen: { width: 1920, height: 1080 }, locale: "en-US" });
+const pwLogs = [];
+pw.on("pageerror", (e) => errors.push(String(e)));
+pw.on("console", (m) => pwLogs.push(m.text()));
+await pw.goto(url + "?view=pin&label=pin-1");
+await pw.waitForFunction(() => document.querySelector(".pin canvas")?.width === 1280, null, { timeout: 15000 });
+await pw.waitForTimeout(200);
+check("the pin draws the pinned pixels", await pw.evaluate(() => {
+  const c = document.querySelector(".pin canvas");
+  // The fake screenshot's blue Save button.
+  return [...c.getContext("2d").getImageData(200, 500, 1, 1).data].join() === "10,132,255,255";
+}));
+check("the pin shows its window once drawn", pwLogs.some((l) => l.includes("[mock] plugin:window|show")));
+check("the pin page is transparent around the image", await pw.evaluate(() => getComputedStyle(document.body).backgroundColor === "rgba(0, 0, 0, 0)"));
+const pinSizes = () => pwLogs.filter((l) => l.includes("plugin:window|set_size")).map((l) => {
+  const a = JSON.parse(l.slice(l.indexOf("{")));
+  const v = a.value?.Logical ?? a.value ?? a.size?.Logical ?? a.size;
+  return { w: v.width, h: v.height };
+});
+await pw.mouse.move(240, 150);
+await pw.mouse.wheel(0, -120);
+await pw.waitForTimeout(150);
+let sizes = pinSizes();
+check("scrolling up makes the pin bigger, keeping the image's ratio", sizes.length === 1 && sizes[0].w > 480 && Math.abs(sizes[0].w / sizes[0].h - 1.6) < 0.02, JSON.stringify(sizes));
+await pw.mouse.wheel(0, 240);
+await pw.waitForTimeout(150);
+sizes = pinSizes();
+check("scrolling down makes it smaller", sizes.length === 2 && sizes[1].w < sizes[0].w, JSON.stringify(sizes));
+const pinOpacity = () => pw.evaluate(() => getComputedStyle(document.querySelector(".pin")).opacity);
+await pw.keyboard.press("Minus");
+await pw.keyboard.press("Minus");
+check("- lowers the opacity", (await pinOpacity()) === "0.8" && (await pw.locator(".pin-opacity").textContent()) === "80%", await pinOpacity());
+await pw.keyboard.press("Digit5");
+check("5 sets 50% opacity", (await pinOpacity()) === "0.5");
+await pw.keyboard.press("Equal");
+check("+ raises it", (await pinOpacity()) === "0.6");
+await pw.keyboard.press("Digit0");
+check("0 makes it opaque again", (await pinOpacity()) === "1");
+await pw.mouse.move(240, 150);
+await pw.mouse.down();
+await pw.mouse.up();
+check("pressing on the pin starts moving the window", pwLogs.some((l) => l.includes("[mock] plugin:window|start_dragging")));
+check("the controls show on hover", (await pw.locator(".pin-controls").evaluate((e) => getComputedStyle(e).opacity)) === "1");
+await pw.screenshot({ path: join(out, "17-pin.png") });
+await pw.mouse.dblclick(240, 150);
+await pw.waitForTimeout(150);
+check("double-click opens the pin in the editor", pwLogs.some((l) => l.includes('[mock] pin_open_in_editor {"label":"pin-1"}')));
+await pw.keyboard.press("Escape");
+await pw.waitForTimeout(150);
+check("Esc closes the pin", pwLogs.some((l) => l.includes('[mock] pin_close {"label":"pin-1"}')));
+const closes = pwLogs.filter((l) => l.includes("pin_close")).length;
+await pw.locator('.pin-controls button[aria-label="Close (Esc)"]').click();
+await pw.waitForTimeout(150);
+check("the close button closes it", pwLogs.filter((l) => l.includes("pin_close")).length === closes + 1);
+await pw.close();
+
 // macOS permission dialog: shown when access is denied, Reset clears the grant and
 // then opens System Settings.
 const pp = await browser.newPage({ viewport: { width: 1200, height: 800 }, locale: "en-US" });

@@ -5,6 +5,7 @@ import { resolveLang } from "./i18n";
 import { useStore } from "./lib/store";
 import Overlay from "./overlay/Overlay";
 import Settings from "./settings/Settings";
+import Pin from "./pin/Pin";
 import "./styles.css";
 
 const view = new URLSearchParams(window.location.search).get("view");
@@ -21,7 +22,7 @@ async function start() {
     (await import("./dev/browserMock")).installBrowserMock();
   }
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-    <React.StrictMode>{view === "overlay" ? <Overlay /> : view === "settings" ? <Settings /> : <Editor />}</React.StrictMode>,
+    <React.StrictMode>{view === "overlay" ? <Overlay /> : view === "settings" ? <Settings /> : view === "pin" ? <Pin /> : <Editor />}</React.StrictMode>,
   );
 }
 start();
