@@ -397,8 +397,8 @@ mod fixture {
                 let m = (t / 2.0).ceil() as u32;
                 let mut padded = RgbaImage::from_pixel(piece.width() + 2 * m, piece.height() + 2 * m, *img.get_pixel(2, hf.0));
                 image::imageops::replace(&mut padded, &piece, m as i64, m as i64);
-                let r = engine.recognize(&prepare_piece(padded, bg, t), Some("en-US")).unwrap();
-                format!("{l}..{r}: {:?}", r.lines.iter().map(|x| x.text.clone()).collect::<Vec<_>>())
+                let res = engine.recognize(&prepare_piece(padded, bg, t), Some("en-US")).unwrap();
+                format!("{l}..{r}: {:?}", res.lines.iter().map(|x| x.text.clone()).collect::<Vec<_>>())
             };
             let mut report = Vec::new();
             for p in edges.windows(2) {
