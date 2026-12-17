@@ -48,6 +48,8 @@ export default function AnnotationLayer(props: AnnotationLayerProps) {
     ui.add(tr);
     stage.add(layer, ui);
     k.current = { stage, layer, ui, tr };
+    // Test hook for the browser smoke test (dev builds only): transformer anchors are not in the DOM.
+    if (import.meta.env.DEV) (window as unknown as { __scsStage: Konva.Stage }).__scsStage = stage;
 
     const imagePoint = () => {
       const p = stage.getRelativePointerPosition()!;
@@ -237,7 +239,9 @@ export default function AnnotationLayer(props: AnnotationLayerProps) {
     }
 
     // ---- resize with the transformer (one undo step per resize)
-    ui.destroyChildren();
+    // Clear the arrow handles from the last render but keep the transformer: destroying it
+    // also destroys its anchors and border, and re-adding it would leave nothing to drag.
+    for (const child of ui.getChildren().slice()) if (child !== tr) child.destroy();
     const transformable = tool === "select" ? selectedNodes.filter((n) => {
       const a = byId.get(n.id());
       return a?.kind !== "arrow";
@@ -275,7 +279,6 @@ export default function AnnotationLayer(props: AnnotationLayerProps) {
       }
       p.onCommit(p.annotations.map((a) => changed.get(a.id) ?? a));
     });
-    ui.add(tr);
 
     // ---- arrow handles: drag the ends (and the curve) to redirect
     const arrow = tool === "select" && selected.length === 1 ? byId.get(selected[0]) : undefined;
