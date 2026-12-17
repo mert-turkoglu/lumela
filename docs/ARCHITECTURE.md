@@ -21,7 +21,7 @@ operating system, and a React + TypeScript web UI does editing and rendering.
 │                  macos   → Vision (VNRecognizeTextRequest)             │
 │                  linux   → tesseract CLI (TSV parser)                  │
 │ redact.rs      emails, Luhn cards, IPv4/IPv6, API keys, custom words   │
-│ export.rs      clipboard, file naming, lossless PNG optimisation       │
+│ export.rs      clipboard, file naming, PNG optimisation, WebP fallback │
 │ history.rs     captures + editor state under the app data dir          │
 │ settings.rs    app-level settings; permissions.rs (macOS recording)    │
 │ lib.rs         commands, tray, overlay window, updater                 │

@@ -65,7 +65,7 @@ Lumela busca nuevas versiones en segundo plano y ofrece actualizar con un clic: 
 | **Anotar** | Flechas (rectas, curvas, dobles, línea), texto, rectángulos, elipses y resaltados. Mover, redimensionar, orden de capas y deshacer/rehacer. |
 | **Ocultar** | Pixelar, difuminar o cuadros sólidos. **Ocultado automático** encuentra correos, números de tarjeta de crédito, IBAN, direcciones IP y claves de API con un clic, y números de teléfono si lo activas. |
 | **Copiar texto** | Reconocimiento de texto en el dispositivo: selecciona palabras en la imagen y cópialas. |
-| **Exportar** | Copiar, guardar, guardar como PNG/JPEG o arrastrar directamente a otra app. Compresión PNG sin pérdida. Marca de agua opcional. |
+| **Exportar** | Copiar, guardar, guardar como PNG/JPEG/WebP o arrastrar directamente a otra app. Compresión PNG sin pérdida, calidad JPEG/WebP ajustable. Marca de agua opcional. |
 | **Organizar** | Ajustes guardados, un historial de capturas con sus ediciones y atajos configurables. |
 | **Idioma de la interfaz** | Inglés y turco. [¡Añade el tuyo!](CONTRIBUTING.md#translations) |
 

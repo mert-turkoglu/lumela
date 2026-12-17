@@ -31,6 +31,42 @@ pub fn compress_png(png: &[u8]) -> Vec<u8> {
     }
 }
 
+/// Default quality for lossy formats (what JPEG always used before it could be chosen).
+pub const DEFAULT_QUALITY: f32 = 92.0;
+
+/// Quality from the `quality` header: 1–100, the default when missing or not a number.
+pub fn parse_quality(s: Option<&str>) -> f32 {
+    match s.and_then(|v| v.trim().parse::<f32>().ok()) {
+        Some(q) if q.is_finite() => q.clamp(1.0, 100.0),
+        _ => DEFAULT_QUALITY,
+    }
+}
+
+/// The file extensions `save_bytes` writes; anything else becomes `png`.
+pub fn safe_ext(ext: &str) -> &'static str {
+    match ext.to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => "jpg",
+        "webp" => "webp",
+        _ => "png",
+    }
+}
+
+/// Lossy WebP from RGBA pixels, for webviews that cannot encode WebP themselves
+/// (WKWebView on macOS, WebKitGTK on Linux). `quality` is 1–100.
+pub fn encode_webp(rgba: &[u8], width: u32, height: u32, quality: f32) -> Result<Vec<u8>, String> {
+    if width == 0 || height == 0 {
+        return Err("empty image".into());
+    }
+    if rgba.len() as u64 != width as u64 * height as u64 * 4 {
+        return Err("size mismatch".into());
+    }
+    // WebP is limited to 16383 pixels a side.
+    if width > 16383 || height > 16383 {
+        return Err("The image is too large for WebP (16383 pixels a side at most)".into());
+    }
+    let encoded = webp::Encoder::from_rgba(rgba, width, height).encode(quality.clamp(1.0, 100.0));
+    Ok(encoded.to_vec())
+}
 
 pub fn default_save_dir() -> PathBuf {
     dirs::picture_dir()
@@ -102,6 +138,81 @@ mod tests {
     #[test]
     fn compress_png_returns_input_on_garbage() {
         assert_eq!(compress_png(b"not a png"), b"not a png".to_vec());
+    }
+
+    #[test]
+    fn quality_header_is_clamped_with_a_default() {
+        assert_eq!(parse_quality(None), 92.0);
+        assert_eq!(parse_quality(Some("")), 92.0);
+        assert_eq!(parse_quality(Some("abc")), 92.0);
+        assert_eq!(parse_quality(Some("NaN")), 92.0);
+        assert_eq!(parse_quality(Some("75")), 75.0);
+        assert_eq!(parse_quality(Some(" 80 ")), 80.0);
+        assert_eq!(parse_quality(Some("0")), 1.0);
+        assert_eq!(parse_quality(Some("250")), 100.0);
+    }
+
+    #[test]
+    fn only_known_extensions_are_written() {
+        assert_eq!(safe_ext("png"), "png");
+        assert_eq!(safe_ext("jpg"), "jpg");
+        assert_eq!(safe_ext("JPEG"), "jpg");
+        assert_eq!(safe_ext("webp"), "webp");
+        assert_eq!(safe_ext("WebP"), "webp");
+        assert_eq!(safe_ext("exe"), "png");
+        assert_eq!(safe_ext("png/../x"), "png");
+        assert_eq!(safe_ext(""), "png");
+    }
+
+    /// Noisy pixels, so the encoder has detail to trade for size.
+    fn noisy(w: u32, h: u32) -> Vec<u8> {
+        let mut seed = 1u32;
+        (0..w * h * 4)
+            .map(|i| {
+                if i % 4 == 3 {
+                    return 255;
+                }
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                (seed >> 16) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn encode_webp_writes_a_webp_that_decodes_at_the_same_size() {
+        let (w, h) = (64, 40);
+        let out = encode_webp(&noisy(w, h), w, h, 92.0).unwrap();
+        assert_eq!(&out[0..4], b"RIFF");
+        assert_eq!(&out[8..12], b"WEBP");
+        let img = image::load_from_memory_with_format(&out, image::ImageFormat::WebP).unwrap();
+        assert_eq!((img.width(), img.height()), (w, h));
+    }
+
+    #[test]
+    fn encode_webp_quality_changes_the_size() {
+        let (w, h) = (128, 128);
+        let px = noisy(w, h);
+        let low = encode_webp(&px, w, h, 50.0).unwrap().len();
+        let high = encode_webp(&px, w, h, 100.0).unwrap().len();
+        assert!(low < high, "quality 50 gave {low} bytes, 100 gave {high}");
+    }
+
+    #[test]
+    fn encode_webp_keeps_flat_colours_close() {
+        let px: Vec<u8> = [200u8, 40, 90, 255].repeat(32 * 32);
+        let out = encode_webp(&px, 32, 32, 92.0).unwrap();
+        let img = image::load_from_memory(&out).unwrap().to_rgba8();
+        let p = img.get_pixel(16, 16).0;
+        for (a, b) in p.iter().zip([200u8, 40, 90, 255]) {
+            assert!(a.abs_diff(b) <= 6, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn encode_webp_rejects_bad_input() {
+        assert!(encode_webp(&[0; 15], 2, 2, 90.0).is_err());
+        assert!(encode_webp(&[], 0, 0, 90.0).is_err());
+        assert!(encode_webp(&vec![0; 4 * 16384], 16384, 1, 90.0).is_err());
     }
 
     #[test]

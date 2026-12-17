@@ -66,4 +66,21 @@ describe("settings saved by older versions", () => {
   it("keep a cover style the user chose", () => {
     expect(merge({ prefs: { autoRedactMode: "blur" } }).prefs.autoRedactMode).toBe("blur");
   });
+
+  it("export JPEG at quality 92, as before quality could be chosen", () => {
+    const { prefs } = merge({ prefs: { format: "jpeg", saveDir: "D:\\shots" } });
+    expect(prefs.quality).toBe(92);
+    expect(prefs.format).toBe("jpeg");
+    expect(prefs.saveDir).toBe("D:\\shots");
+  });
+
+  it("keep a chosen format and quality, within the slider's range", () => {
+    expect(merge({ prefs: { format: "webp", quality: 70 } }).prefs).toMatchObject({ format: "webp", quality: 70 });
+    expect(merge({ prefs: { quality: 5 } }).prefs.quality).toBe(50);
+    expect(merge({ prefs: { quality: "high" } }).prefs.quality).toBe(92);
+  });
+
+  it("fall back to PNG for a format this version does not know", () => {
+    expect(merge({ prefs: { format: "avif" } }).prefs.format).toBe("png");
+  });
 });
