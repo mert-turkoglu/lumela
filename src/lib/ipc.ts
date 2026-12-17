@@ -11,12 +11,18 @@ export const historyOpen = (id: string) => invoke<ImageInfo>("history_open", { i
 export const historyGetState = (id: string) => invoke<string | null>("history_get_state", { id });
 export const historyPutState = (id: string, state: string) => invoke<void>("history_put_state", { id, state });
 export const historyDelete = (id: string) => invoke<void>("history_delete", { id });
+/** Removes every history entry; resolves to how many were removed. */
+export const historyClear = () => invoke<number>("history_clear");
 export async function historyThumbUrl(id: string): Promise<string> {
   const buf = await invoke<ArrayBuffer>("history_thumb", { id });
   return URL.createObjectURL(new Blob([buf], { type: "image/png" }));
 }
 
-export interface AppSettings { hideAtLaunch: boolean; hideEditorWhileCapturing: boolean; keepHistory: boolean }
+export interface AppSettings {
+  hideAtLaunch: boolean; hideEditorWhileCapturing: boolean; keepHistory: boolean;
+  /** How many screenshots the history keeps (the oldest go first). */
+  historyLimit: number;
+}
 export const getAppSettings = () => invoke<AppSettings>("get_app_settings");
 export const setAppSettings = (value: AppSettings) => invoke<void>("set_app_settings", { value });
 export const openSettings = (tab?: string) => invoke<void>("open_settings", { tab: tab ?? null });
