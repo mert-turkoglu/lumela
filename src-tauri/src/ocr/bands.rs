@@ -154,13 +154,25 @@ pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Opt
             }
             budget -= edges.len() - 1;
             let margin = (th / 2.0).ceil() as u32;
-            let mut text = String::new();
-            for pair in edges.windows(2) {
-                let piece = image::imageops::crop_imm(img, pair[0], band.0, pair[1] - pair[0], band.1 - band.0).to_image();
+            let read_piece = |l: u32, r: u32| -> Result<String, String> {
+                let piece = image::imageops::crop_imm(img, l, band.0, r - l, band.1 - band.0).to_image();
                 let mut padded = RgbaImage::from_pixel(piece.width() + 2 * margin, piece.height() + 2 * margin, bg_px);
                 image::imageops::replace(&mut padded, &piece, margin as i64, margin as i64);
                 let read = engine.recognize(&prepare_piece(padded, bg, th), language)?;
-                let part: String = read.lines.iter().flat_map(|ln| ln.text.chars()).filter(|c| !c.is_whitespace()).collect();
+                Ok(read.lines.iter().flat_map(|ln| ln.text.chars()).filter(|c| !c.is_whitespace()).collect())
+            };
+            let mut text = String::new();
+            for pair in edges.windows(2) {
+                let mut part = read_piece(pair[0], pair[1])?;
+                // The engine skips some pieces too; try the two halves, cut between glyphs.
+                if part.is_empty() && budget >= 2 && pair[1] - pair[0] > th as u32 * 2 {
+                    budget -= 2;
+                    let mid = cut_points(&cols, (pair[0], pair[1]), (pair[1] - pair[0]) * 2 / 3)[0];
+                    let (a, b) = (read_piece(pair[0], mid)?, read_piece(mid, pair[1])?);
+                    if !a.is_empty() && !b.is_empty() {
+                        part = a + &b;
+                    }
+                }
                 if part.is_empty() {
                     // A piece read as nothing would leave a hole in the middle of the word.
                     text.clear();
@@ -304,8 +316,19 @@ mod tests {
         let mut found = OcrResult::default();
         read_missed(&engine, &img, None, &mut found).unwrap();
         assert!(found.lines.is_empty());
-        // Only the long run was tried, and it stopped at the first empty piece.
-        assert_eq!(engine.seen.lock().unwrap().len(), 1);
+        // Only the long run was tried: its first piece, then that piece's two halves, then stop.
+        assert_eq!(engine.seen.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_piece_the_engine_skips_is_read_as_two_halves() {
+        // Pieces of 9 text heights hold 12 glyphs; this engine reads at most 8 at a time.
+        let img = render(&[("x".repeat(36).as_str(), 10)], 400, 40, 20, 240);
+        let engine = Picky { limit: 8, seen: Default::default() };
+        let mut found = OcrResult::default();
+        read_missed(&engine, &img, None, &mut found).unwrap();
+        assert_eq!(found.lines.len(), 1);
+        assert_eq!(found.lines[0].text, "x".repeat(36));
     }
 
     #[test]
@@ -353,26 +376,16 @@ mod fixture {
         assert!(long.0 < 172 && long.1 >= 172 + 278 - 4, "the key is in one run: {rs:?} band {band:?}");
         let cuts = cut_points(&cols, long, (th * PIECE_HEIGHTS) as u32);
         assert!(cuts.len() >= 2, "{cuts:?}");
-        // On Windows: what each piece reads, so a failure says where it goes wrong.
+        // On Windows: every long line read by this pass alone, so a failure says what was read.
         #[cfg(windows)]
         {
             let engine = crate::ocr::engine();
-            let bg = background(&img);
-            let mut edges = vec![long.0];
-            edges.extend(&cuts);
-            edges.push(long.1);
-            let reads: Vec<String> = edges
-                .windows(2)
-                .map(|p| {
-                    let piece = image::imageops::crop_imm(&img, p[0], band.0, p[1] - p[0], band.1 - band.0).to_image();
-                    let m = (th / 2.0).ceil() as u32;
-                    let mut padded = RgbaImage::from_pixel(piece.width() + 2 * m, piece.height() + 2 * m, *img.get_pixel(0, band.0));
-                    image::imageops::replace(&mut padded, &piece, m as i64, m as i64);
-                    let r = engine.recognize(&prepare_piece(padded, bg, th), Some("en-US")).unwrap();
-                    r.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>().join(" / ")
-                })
-                .collect();
-            assert!(reads.iter().all(|r| !r.trim().is_empty()), "pieces read as {reads:?}");
+            let mut found = OcrResult::default();
+            read_missed(engine.as_ref(), &img, Some("en-US"), &mut found).unwrap();
+            let lines: Vec<&str> = found.lines.iter().map(|l| l.text.as_str()).collect();
+            for key in ["sk-ant-api03", "hf_Tq8", "npm_Vb3"] {
+                assert!(lines.iter().any(|l| l.contains(key)), "{key} not read; read {lines:?}");
+            }
         }
         if let Some(dir) = std::env::var_os("LUMELA_DUMP_PIECES") {
             let mut edges = vec![long.0];
