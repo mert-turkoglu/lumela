@@ -260,16 +260,17 @@ export function drawAnnotations(target: HTMLCanvasElement, annotations: Annotati
 
 // ------------------------------------------------------------------ history
 
-export interface History { past: Annotation[][]; present: Annotation[]; future: Annotation[][] }
-export type HistoryAction =
-  | { type: "commit"; next: Annotation[] }
+/** Undo history of the editor's document (annotations, crop, …). */
+export interface History<T = Annotation[]> { past: T[]; present: T; future: T[] }
+export type HistoryAction<T = Annotation[]> =
+  | { type: "commit"; next: T }
   /** Changes the present without a new undo step (e.g. typing into a text just created). */
-  | { type: "replace"; next: Annotation[] }
-  | { type: "undo" } | { type: "redo" } | { type: "reset"; next: Annotation[] };
+  | { type: "replace"; next: T }
+  | { type: "undo" } | { type: "redo" } | { type: "reset"; next: T };
 
 export const emptyHistory: History = { past: [], present: [], future: [] };
 
-export function historyReducer(h: History, a: HistoryAction): History {
+export function historyReducer<T>(h: History<T>, a: HistoryAction<T>): History<T> {
   switch (a.type) {
     case "commit":
       if (a.next === h.present) return h;

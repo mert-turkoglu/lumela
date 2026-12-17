@@ -6,7 +6,7 @@ import {
 import type { Layout } from "../lib/beautify";
 import type { ToolStyle } from "../lib/store";
 
-export type Tool = "select" | "arrow" | "text" | "shape" | "redact" | "step" | "ocr";
+export type Tool = "select" | "arrow" | "text" | "shape" | "redact" | "step" | "crop" | "ocr";
 
 export interface AnnotationLayerProps {
   layout: Layout;
