@@ -331,6 +331,28 @@ await page.waitForTimeout(400);
 check("custom watermark is drawn when enabled", (await bottomRight()) !== plain);
 await shot("10-watermark");
 
+// German: picked up from the system language, and selectable in Settings.
+const dePage = await browser.newPage({ viewport: { width: 1500, height: 950 }, locale: "de-DE" });
+dePage.on("pageerror", (e) => errors.push(String(e)));
+await dePage.goto(url);
+await dePage.waitForSelector(".annotation-layer canvas", { timeout: 15000 });
+const deText = await dePage.locator(".toolbar").first().innerText();
+check("a German system shows the editor in German", ["Bereich", "Speichern", "Verlauf", "Einstellungen"].every((w) => deText.includes(w)), deText.replace(/\s+/g, " ").slice(0, 120));
+check("…the tools too", (await dePage.locator("button", { hasText: "Automatisch schwärzen" }).count()) === 1);
+await dePage.screenshot({ path: join(out, "18-german.png") });
+await dePage.goto(url + "?view=settings");
+await dePage.waitForSelector("select", { timeout: 15000 });
+const langSelect = dePage.locator("select").first();
+check("Settings lists Deutsch", (await langSelect.locator("option").allTextContents()).includes("Deutsch"));
+check("Settings is in German", (await dePage.locator("body").innerText()).includes("Allgemein"));
+await langSelect.selectOption("en");
+await dePage.waitForTimeout(200);
+check("switching to English applies at once", (await dePage.locator("body").innerText()).includes("General"));
+await langSelect.selectOption("de");
+await dePage.waitForTimeout(200);
+check("and back to German", (await dePage.locator("body").innerText()).includes("Allgemein"));
+await dePage.close();
+
 // macOS permission dialog: shown when access is denied, Reset clears the grant and
 // then opens System Settings.
 const pp = await browser.newPage({ viewport: { width: 1200, height: 800 }, locale: "en-US" });

@@ -67,7 +67,7 @@ Lumela sucht im Hintergrund nach neuen Versionen und bietet ein Update mit einem
 | **Text kopieren** | Texterkennung auf dem Gerät: Wörter im Bild markieren und kopieren. |
 | **Export** | Kopieren, speichern, als PNG/JPEG speichern oder direkt in eine andere App ziehen. Verlustfreie PNG-Komprimierung. Optionales Wasserzeichen. |
 | **Organisieren** | Vorlagen, ein Verlauf früherer Screenshots mit ihren Bearbeitungen und anpassbare Tastenkürzel. |
-| **Sprache der Oberfläche** | Englisch und Türkisch. [Füge deine hinzu!](CONTRIBUTING.md#translations) |
+| **Sprache der Oberfläche** | Englisch, Türkisch und Deutsch. [Füge deine hinzu!](CONTRIBUTING.md#translations) |
 
 Tastenkürzel, Bauen aus dem Quellcode und Mitwirken findest du in der [englischen README](README.md).
 
