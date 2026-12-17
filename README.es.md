@@ -64,6 +64,7 @@ Lumela busca nuevas versiones en segundo plano y ofrece actualizar con un clic: 
 | **Tamaños** | Libre, 1:1, 4:3, 3:2, 16:9, 9:16 y ajustes para X/Twitter, Instagram, LinkedIn, Facebook y YouTube. |
 | **Anotar** | Flechas (rectas, curvas, dobles, línea), texto, rectángulos, elipses y resaltados. Mover, redimensionar, orden de capas y deshacer/rehacer. |
 | **Ocultar** | Pixelar, difuminar o cuadros sólidos. **Ocultado automático** encuentra correos, números de tarjeta de crédito, IBAN, direcciones IP y claves de API con un clic, y números de teléfono si lo activas. |
+| **Fijar** | Mantén un resultado encima de las demás ventanas como referencia: muévelo, cambia su tamaño con la rueda, hazlo translúcido, abre varios. En Linux, quedar encima depende del gestor de ventanas: funciona en X11 y puede no funcionar en algunos compositores Wayland. |
 | **Copiar texto** | Reconocimiento de texto en el dispositivo: selecciona palabras en la imagen y cópialas. |
 | **Exportar** | Copiar, guardar, guardar como PNG/JPEG o arrastrar directamente a otra app. Compresión PNG sin pérdida. Marca de agua opcional. |
 | **Organizar** | Ajustes guardados, un historial de capturas con sus ediciones y atajos configurables. |

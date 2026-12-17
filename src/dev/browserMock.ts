@@ -43,7 +43,9 @@ function fakeOcr() {
 }
 
 export function installBrowserMock() {
-  mockWindows(new URLSearchParams(location.search).get("view") ?? "main");
+  const params = new URLSearchParams(location.search);
+  // A pin window is labelled pin-<n>; ?view=pin&label=pin-1 opens one.
+  mockWindows(params.get("view") === "pin" ? params.get("label") ?? "pin-1" : params.get("view") ?? "main");
   const pixels = fakeScreenshot();
   let current = { id: 1, width: W, height: H, source: "file", historyId: null as string | null };
   const savedState = JSON.stringify({
@@ -93,6 +95,20 @@ export function installBrowserMock() {
         }
         return hits;
       }
+      case "pin_image": {
+        const n = (args as Uint8Array).length ?? Object.keys(args as object).length;
+        console.info("[mock] pin_image", n);
+        (window as unknown as { __lastExport: unknown }).__lastExport = { cmd, bytes: args };
+        return "pin-1";
+      }
+      case "pin_info": return { width: W, height: H };
+      case "pin_pixels": return pixels.buffer.slice(0);
+      case "pin_close": case "pin_open_in_editor":
+        console.info("[mock]", cmd, JSON.stringify(args));
+        return null;
+      case "plugin:window|set_size": case "plugin:window|start_dragging": case "plugin:window|show":
+        console.info("[mock]", cmd, JSON.stringify(args));
+        return null;
       case "screen_permission": return permission;
       case "reset_screen_permission":
         console.info("[mock]", cmd);

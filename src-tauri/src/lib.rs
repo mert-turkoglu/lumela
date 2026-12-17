@@ -3,6 +3,7 @@ mod export;
 mod history;
 mod ocr;
 mod permissions;
+mod pin;
 mod redact;
 mod settings;
 mod shortcuts;
@@ -58,6 +59,7 @@ struct AppState {
     /// OCR of the current image: (image id, language, result).
     ocr_cache: Mutex<Option<(u64, String, ocr::OcrResult)>>,
     app_settings: Mutex<settings::AppSettings>,
+    pins: Mutex<pin::Pins>,
 }
 
 fn history_root(app: &AppHandle) -> Result<std::path::PathBuf, String> {
@@ -509,6 +511,103 @@ async fn save_bytes(request: Request<'_>) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+// ---------------------------------------------------------------- pins
+
+#[derive(Serialize)]
+struct PinInfo {
+    width: u32,
+    height: u32,
+}
+
+/// Body: RGBA pixels of the rendered result. Headers: width, height. Opens a small
+/// always-on-top window showing it and returns the window's label. Async: building a
+/// window on the main thread deadlocks on Windows (see open_settings).
+#[tauri::command]
+async fn pin_image(app: AppHandle, request: Request<'_>) -> Result<String, String> {
+    let w: u32 = header(&request, "width")?.parse().map_err(|_| "bad width")?;
+    let h: u32 = header(&request, "height")?.parse().map_err(|_| "bad height")?;
+    let img = RgbaImage::from_raw(w, h, raw_body(&request)?.to_vec()).ok_or("size mismatch")?;
+
+    // Size it for the monitor under the cursor, and open it there.
+    let cursor = app.cursor_position().ok();
+    let monitor = cursor
+        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let (scale, mw, mh, origin) = match &monitor {
+        Some(m) => {
+            let s = m.scale_factor();
+            (s, m.size().width as f64 / s, m.size().height as f64 / s, Some((m.position().x as f64 / s, m.position().y as f64 / s)))
+        }
+        None => (1.0, 1280.0, 800.0, None),
+    };
+    let (lw, lh) = pin::initial_size(w, h, scale, mw, mh);
+    let label = app.state::<AppState>().pins.lock().unwrap().add(img);
+
+    let url = WebviewUrl::App(format!("index.html?view=pin&label={label}").into());
+    let mut builder = WebviewWindowBuilder::new(&app, &label, url)
+        .title("Lumela Pin")
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .transparent(true)
+        .shadow(false)
+        .resizable(true)
+        // Do not take focus from the app the person is working in.
+        .focused(false)
+        .visible(false)
+        .inner_size(lw, lh)
+        .min_inner_size(pin::MIN_SIDE, pin::MIN_SIDE);
+    // Near the cursor, nudged so the whole pin stays on the monitor.
+    if let (Some(c), Some((ox, oy))) = (cursor, origin) {
+        let (cx, cy) = (c.x / scale, c.y / scale);
+        let x = (cx - lw / 2.0).clamp(ox, ox + (mw - lw).max(0.0));
+        let y = (cy - lh / 2.0).clamp(oy, oy + (mh - lh).max(0.0));
+        builder = builder.position(x, y);
+    } else {
+        builder = builder.center();
+    }
+    if let Err(e) = builder.build() {
+        app.state::<AppState>().pins.lock().unwrap().remove(&label);
+        return Err(e.to_string());
+    }
+    // The pin page shows itself once its image is drawn.
+    Ok(label)
+}
+
+#[tauri::command]
+fn pin_info(state: tauri::State<AppState>, label: String) -> Result<PinInfo, String> {
+    let pins = state.pins.lock().unwrap();
+    let img = pins.get(&label).ok_or("pin not found")?;
+    Ok(PinInfo { width: img.width(), height: img.height() })
+}
+
+#[tauri::command]
+fn pin_pixels(state: tauri::State<AppState>, label: String) -> Result<Response, String> {
+    let pins = state.pins.lock().unwrap();
+    let img = pins.get(&label).ok_or("pin not found")?;
+    Ok(Response::new(img.as_raw().clone()))
+}
+
+/// Opens the pinned image in the editor as a new image.
+#[tauri::command]
+fn pin_open_in_editor(app: AppHandle, label: String) -> Result<(), String> {
+    let img = app.state::<AppState>().pins.lock().unwrap().get(&label).cloned().ok_or("pin not found")?;
+    set_current(&app, img, "pin");
+    Ok(())
+}
+
+#[tauri::command]
+fn pin_close(app: AppHandle, label: String) -> Result<(), String> {
+    if !pin::is_pin(&label) {
+        return Err("not a pin".into());
+    }
+    app.state::<AppState>().pins.lock().unwrap().remove(&label);
+    if let Some(w) = app.get_webview_window(&label) {
+        w.destroy().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn default_save_dir() -> String {
     export::default_save_dir().to_string_lossy().into_owned()
@@ -725,6 +824,11 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.hide();
                 }
+            // A pin closed any way (Esc, its button, the OS) lets go of its pixels.
+            if let WindowEvent::Destroyed = event
+                && pin::is_pin(window.label()) {
+                    window.app_handle().state::<AppState>().pins.lock().unwrap().remove(window.label());
+                }
         })
         .invoke_handler(tauri::generate_handler![
             start_capture,
@@ -762,6 +866,11 @@ pub fn run() {
             reset_screen_permission,
             restart_app,
             self_update_supported,
+            pin_image,
+            pin_info,
+            pin_pixels,
+            pin_open_in_editor,
+            pin_close,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

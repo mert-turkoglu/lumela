@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type CaptureMode = "area" | "window" | "fullscreen";
-export type ImageSource = CaptureMode | "file" | "clipboard" | "history";
+export type ImageSource = CaptureMode | "file" | "clipboard" | "history" | "pin";
 
 export interface ImageInfo { id: number; width: number; height: number; source: ImageSource; historyId: string | null }
 
@@ -88,6 +88,14 @@ export const currentPixels = (w: number, h: number) => pixels("current_pixels", 
 export async function copyCanvas(canvas: HTMLCanvasElement) {
   const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
   await invoke("copy_rgba", new Uint8Array(data.buffer), {
+    headers: { width: String(canvas.width), height: String(canvas.height) },
+  });
+}
+
+/** Opens the canvas in a small always-on-top pin window; resolves to its window label. */
+export async function pinCanvas(canvas: HTMLCanvasElement): Promise<string> {
+  const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+  return invoke<string>("pin_image", new Uint8Array(data.buffer), {
     headers: { width: String(canvas.width), height: String(canvas.height) },
   });
 }

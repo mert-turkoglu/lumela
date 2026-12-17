@@ -21,6 +21,8 @@ export const tr: Dict = {
     saveAs: "Farklı kaydet",
     drag: "Sürükle",
     dragHint: "Basılı tutup başka bir uygulamaya sürükleyin",
+    pin: "Sabitle",
+    pinHint: "Diğer pencerelerin üstünde tut (Ctrl+P)",
   },
   tools: {
     select: "Seç",
@@ -74,6 +76,7 @@ export const tr: Dict = {
   },
   toast: {
     copied: "Panoya kopyalandı",
+    pinned: "Üstte sabitlendi · kapatmak için sabitlenmiş pencerede Esc",
     saved: (path) => `Kaydedildi: ${path}`,
     allTextCopied: "Tüm metin kopyalandı",
     selectedTextCopied: "Seçili metin kopyalandı",
@@ -122,7 +125,7 @@ export const tr: Dict = {
     empty: "Henüz ekran görüntüsü yok.",
     open: "Aç",
     remove: "Sil",
-    sources: { area: "Alan", window: "Pencere", fullscreen: "Tam ekran", file: "Dosya", clipboard: "Pano", history: "Geçmiş" },
+    sources: { area: "Alan", window: "Pencere", fullscreen: "Tam ekran", file: "Dosya", clipboard: "Pano", history: "Geçmiş", pin: "Sabitlenmiş" },
   },
   permission: {
     title: "Ekran kaydı izni gerekli",
@@ -134,6 +137,12 @@ export const tr: Dict = {
     restart: "Yeniden başlat",
     stale: "İzin açık olduğu halde hâlâ soruluyor mu? Güncellemeden sonra macOS uygulamayla artık eşleşmeyen eski bir kayıt tutabilir. İzni sıfırlayın, Lumela'yı yeniden açın ve uygulamayı yeniden başlatın.",
     reset: "İzni sıfırla",
+  },
+  pin: {
+    title: "Sabitlenmiş ekran görüntüsü",
+    hint: "Taşımak için sürükleyin · boyut için kaydırın · saydamlık için − / + veya 1–9, 0 · düzenlemek için çift tıklayın · kapatmak için Esc",
+    edit: "Düzenleyicide aç",
+    close: "Kapat (Esc)",
   },
   overlay: {
     windowHint: "Tıkla: pencereyi yakala  ·  Space: alan modu  ·  Esc: iptal",

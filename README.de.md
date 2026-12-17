@@ -64,6 +64,7 @@ Lumela sucht im Hintergrund nach neuen Versionen und bietet ein Update mit einem
 | **Formate** | Frei, 1:1, 4:3, 3:2, 16:9, 9:16 sowie Vorlagen für X/Twitter, Instagram, LinkedIn, Facebook und YouTube. |
 | **Beschriften** | Pfeile (gerade, gebogen, doppelt, Linie), Text, Rechtecke, Ellipsen und Hervorhebungen. Verschieben, Größe ändern, Ebenenreihenfolge, Rückgängig/Wiederholen. |
 | **Schwärzen** | Verpixeln, Weichzeichnen oder deckende Kästen. **Automatisch schwärzen** findet E-Mail-Adressen, Kreditkartennummern, IBANs, IP-Adressen und API-Schlüssel mit einem Klick, auf Wunsch auch Telefonnummern. |
+| **Anheften** | Ein Ergebnis als Referenz über anderen Fenstern halten: verschieben, mit dem Mausrad skalieren, transparent machen, mehrere öffnen. Unter Linux entscheidet der Fenstermanager über „immer im Vordergrund“: unter X11 funktioniert es, unter manchen Wayland-Compositors nicht. |
 | **Text kopieren** | Texterkennung auf dem Gerät: Wörter im Bild markieren und kopieren. |
 | **Export** | Kopieren, speichern, als PNG/JPEG speichern oder direkt in eine andere App ziehen. Verlustfreie PNG-Komprimierung. Optionales Wasserzeichen. |
 | **Organisieren** | Vorlagen, ein Verlauf früherer Screenshots mit ihren Bearbeitungen und anpassbare Tastenkürzel. |
