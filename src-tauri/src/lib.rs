@@ -86,7 +86,10 @@ fn show_editor(app: &AppHandle) {
 /// Makes `image` the editor's image. New images (not reopened from history) are
 /// written to the history in the background when history is enabled.
 fn set_current(app: &AppHandle, image: RgbaImage, source: &str) -> ImageInfo {
-    let keep = app.state::<AppState>().app_settings.lock().unwrap().keep_history;
+    let (keep, limit) = {
+        let s = app.state::<AppState>().app_settings.lock().unwrap().clone();
+        (s.keep_history, s.history_limit())
+    };
     let history_id = keep.then(|| history::new_id(chrono::Utc::now().timestamp_millis(), next_id(app)));
     if let (Some(hid), Ok(root)) = (&history_id, history_root(app)) {
         let entry = history::Entry {
@@ -101,7 +104,7 @@ fn set_current(app: &AppHandle, image: RgbaImage, source: &str) -> ImageInfo {
             if let Err(e) = history::save(&root, &entry, &img) {
                 eprintln!("history save failed: {e}");
             }
-            history::prune(&root, history::KEEP);
+            history::prune(&root, limit);
         });
     }
     set_current_with(app, image, source, history_id)
@@ -343,8 +346,22 @@ fn get_app_settings(state: tauri::State<AppState>) -> settings::AppSettings {
 #[tauri::command]
 fn set_app_settings(app: AppHandle, value: settings::AppSettings) -> Result<(), String> {
     settings::save(&app, &value)?;
-    *app.state::<AppState>().app_settings.lock().unwrap() = value;
+    let previous = std::mem::replace(&mut *app.state::<AppState>().app_settings.lock().unwrap(), value.clone());
+    // A lower limit applies now, not only after the next capture.
+    if value.history_limit() < previous.history_limit()
+        && let Ok(root) = history_root(&app)
+    {
+        let keep = value.history_limit();
+        std::thread::spawn(move || history::prune(&root, keep));
+    }
     Ok(())
+}
+
+/// Removes every screenshot from the history. Returns how many were removed.
+#[tauri::command]
+async fn history_clear(app: AppHandle) -> Result<usize, String> {
+    let root = history_root(&app)?;
+    tauri::async_runtime::spawn_blocking(move || history::clear(&root)).await.map_err(|e| e.to_string())
 }
 
 fn open_settings_window(app: &AppHandle, tab: Option<&str>) -> Result<(), String> {
@@ -754,6 +771,7 @@ pub fn run() {
             history_get_state,
             history_put_state,
             history_delete,
+            history_clear,
             get_app_settings,
             set_app_settings,
             open_settings,

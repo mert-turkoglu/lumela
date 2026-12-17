@@ -51,11 +51,20 @@ export function installBrowserMock() {
   });
   // ?perm=denied simulates macOS without Screen Recording access.
   let permission = new URLSearchParams(location.search).get("perm") ?? "granted";
-  let appSettings = { hideAtLaunch: false, hideEditorWhileCapturing: true, keepHistory: true };
+  let appSettings = { hideAtLaunch: false, hideEditorWhileCapturing: true, keepHistory: true, historyLimit: 200 };
+  // ?history=empty starts with nothing in the history.
+  let historyEntries = new URLSearchParams(location.search).get("history") === "empty"
+    ? [] : [{ id: "100-1", created: Date.UTC(2026, 10, 10, 9, 30), source: "area", width: W, height: H }];
   mockIPC(async (cmd, args) => {
     switch (cmd) {
       case "current_info": return current;
-      case "history_list": return [{ id: "100-1", created: Date.UTC(2026, 10, 10, 9, 30), source: "area", width: W, height: H }];
+      case "history_list": return historyEntries;
+      case "history_clear": {
+        const n = historyEntries.length;
+        historyEntries = [];
+        console.info("[mock]", cmd, n);
+        return n;
+      }
       case "history_thumb": {
         const c = document.createElement("canvas");
         c.width = 160; c.height = 100;
@@ -71,7 +80,10 @@ export function installBrowserMock() {
       case "history_get_state": return current.historyId ? savedState : null;
       case "history_put_state": case "history_delete": return null;
       case "get_app_settings": return appSettings;
-      case "set_app_settings": appSettings = (args as { value: typeof appSettings }).value; return null;
+      case "set_app_settings":
+        appSettings = (args as { value: typeof appSettings }).value;
+        console.info("[mock]", cmd, JSON.stringify(appSettings));
+        return null;
       case "plugin:autostart|is_enabled": return false;
       case "current_pixels": return pixels.buffer.slice(0);
       case "default_save_dir": return "C:\\Users\\dev\\Pictures\\Lumela";

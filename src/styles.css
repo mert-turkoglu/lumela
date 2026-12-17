@@ -61,6 +61,7 @@ button:hover:not(:disabled) svg, button.active svg { color: var(--accent); }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: 0.45; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.primary.danger { background: #c92a2a; border-color: #c92a2a; color: #fff; }
 button.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 
 .workspace { flex: 1; display: flex; min-height: 0; }

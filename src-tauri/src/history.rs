@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 
-pub const KEEP: usize = 200;
 const THUMB: u32 = 360;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -93,11 +92,14 @@ pub fn delete(root: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes the oldest entries beyond `keep`.
-pub fn prune(root: &Path, keep: usize) {
-    for e in list(root).into_iter().skip(keep) {
-        let _ = delete(root, &e.id);
-    }
+/// Removes the oldest entries beyond `keep`. Returns how many were removed.
+pub fn prune(root: &Path, keep: usize) -> usize {
+    list(root).into_iter().skip(keep).filter(|e| delete(root, &e.id).is_ok()).count()
+}
+
+/// Removes every entry. Returns how many were removed.
+pub fn clear(root: &Path) -> usize {
+    prune(root, 0)
 }
 
 #[cfg(test)]
@@ -109,8 +111,12 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         d
     }
-    fn rand_suffix() -> u128 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    /// Tests run in parallel and the clock can be coarse, so a counter keeps the folders apart.
+    fn rand_suffix() -> String {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        format!("{t}-{n}")
     }
     fn entry(id: &str, created: i64) -> Entry {
         Entry { id: id.into(), created, source: "area".into(), width: 4, height: 2 }
@@ -138,6 +144,79 @@ mod tests {
 
         delete(&root, "3-1").unwrap();
         assert_eq!(list(&root).len(), 1);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    fn filled(n: i64) -> PathBuf {
+        let root = tmp();
+        let img = RgbaImage::from_pixel(2, 2, image::Rgba([9, 9, 9, 255]));
+        for i in 1..=n {
+            save(&root, &entry(&format!("{i}-1"), i), &img).unwrap();
+        }
+        root
+    }
+    fn ids(root: &Path) -> Vec<String> {
+        list(root).into_iter().map(|e| e.id).collect()
+    }
+
+    #[test]
+    fn lowering_the_limit_removes_the_oldest_entries() {
+        let root = filled(6);
+        assert_eq!(prune(&root, 4), 2);
+        assert_eq!(ids(&root), ["6-1", "5-1", "4-1", "3-1"]);
+        // Their folders are gone, not only hidden from the list.
+        assert!(!root.join("1-1").exists() && !root.join("2-1").exists());
+        assert_eq!(prune(&root, 1), 3);
+        assert_eq!(ids(&root), ["6-1"]);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn raising_the_limit_keeps_everything() {
+        let root = filled(5);
+        assert_eq!(prune(&root, 5), 0);
+        assert_eq!(prune(&root, 500), 0);
+        assert_eq!(ids(&root).len(), 5);
+        // Lowered and raised again: what was removed stays removed, the rest stays.
+        prune(&root, 3);
+        assert_eq!(prune(&root, 200), 0);
+        assert_eq!(ids(&root), ["5-1", "4-1", "3-1"]);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn prune_keeps_the_newest_by_creation_time_not_by_id() {
+        let root = tmp();
+        let img = RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 0, 255]));
+        // Ids sort the other way round from their creation times.
+        save(&root, &entry("9-1", 1), &img).unwrap();
+        save(&root, &entry("1-1", 3), &img).unwrap();
+        save(&root, &entry("5-1", 2), &img).unwrap();
+        prune(&root, 2);
+        assert_eq!(ids(&root), ["1-1", "5-1"]);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn clear_removes_every_entry_and_tolerates_an_empty_or_missing_dir() {
+        let root = filled(3);
+        put_state(&root, "2-1", "{}").unwrap();
+        assert_eq!(clear(&root), 3);
+        assert!(list(&root).is_empty());
+        assert_eq!(clear(&root), 0);
+        std::fs::remove_dir_all(&root).ok();
+        assert_eq!(clear(&root), 0);
+        assert_eq!(prune(&root, 10), 0);
+    }
+
+    #[test]
+    fn prune_ignores_folders_that_are_not_entries() {
+        let root = filled(3);
+        std::fs::create_dir_all(root.join("stray")).unwrap();
+        std::fs::write(root.join("notes.txt"), b"x").unwrap();
+        assert_eq!(prune(&root, 1), 2);
+        assert_eq!(ids(&root), ["3-1"]);
+        assert!(root.join("stray").exists() && root.join("notes.txt").exists());
         std::fs::remove_dir_all(root).ok();
     }
 
