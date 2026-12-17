@@ -22,6 +22,9 @@ const MAX_PIECES: usize = 48;
 /// Bands outside this height are not text (rules, borders, pictures).
 const MIN_BAND: u32 = 6;
 const MAX_BAND: u32 = 120;
+/// Pieces are enlarged so their text is about this tall: engines that need the main pass's
+/// upscaling need it here too.
+const PIECE_TEXT_HEIGHT: f32 = 40.0;
 
 fn lum(p: &Rgba<u8>) -> f32 {
     0.2126 * p.0[0] as f32 + 0.7152 * p.0[1] as f32 + 0.0722 * p.0[2] as f32
@@ -102,6 +105,20 @@ pub(crate) fn cut_points(cols: &[u32], run: (u32, u32), max: u32) -> Vec<u32> {
     cuts
 }
 
+/// Dark text on a light background, enlarged to about PIECE_TEXT_HEIGHT: what the engines
+/// read best (the main pass gets there with its upscaling and its inverted pass).
+pub(crate) fn prepare_piece(mut piece: RgbaImage, bg: f32, text_height: f32) -> RgbaImage {
+    if bg < 128.0 {
+        image::imageops::invert(&mut piece);
+    }
+    let f = (PIECE_TEXT_HEIGHT / text_height).clamp(1.0, 4.0);
+    if f <= 1.0 {
+        return piece;
+    }
+    let (w, h) = ((piece.width() as f32 * f).round() as u32, (piece.height() as f32 * f).round() as u32);
+    image::imageops::resize(&piece, w, h, image::imageops::FilterType::CatmullRom)
+}
+
 fn overlaps_x(w: &Word, top: f32, bottom: f32, l: f32, r: f32) -> bool {
     w.y < bottom && top < w.y + w.h && w.x < r && l < w.x + w.w
 }
@@ -142,7 +159,7 @@ pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Opt
                 let piece = image::imageops::crop_imm(img, pair[0], band.0, pair[1] - pair[0], band.1 - band.0).to_image();
                 let mut padded = RgbaImage::from_pixel(piece.width() + 2 * margin, piece.height() + 2 * margin, bg_px);
                 image::imageops::replace(&mut padded, &piece, margin as i64, margin as i64);
-                let read = engine.recognize(&padded, language)?;
+                let read = engine.recognize(&prepare_piece(padded, bg, th), language)?;
                 let part: String = read.lines.iter().flat_map(|ln| ln.text.chars()).filter(|c| !c.is_whitespace()).collect();
                 if part.is_empty() {
                     // A piece read as nothing would leave a hole in the middle of the word.
@@ -263,8 +280,9 @@ mod tests {
         assert_eq!(line.text, "x".repeat(36), "pieces are joined back into one word");
         let w = &line.words[0];
         assert_eq!((w.x, w.y, w.w, w.h), (10.0, 40.0, 321.0, 12.0));
-        // Pieces of at most 9 text heights plus the margin went to the engine.
-        assert!(engine.seen.lock().unwrap()[1..].iter().all(|&px| px <= 108 + 12), "{:?}", engine.seen.lock().unwrap());
+        // Pieces of at most 9 text heights plus the margin, enlarged to 40 px text, went to the engine.
+        let f = PIECE_TEXT_HEIGHT / 12.0;
+        assert!(engine.seen.lock().unwrap()[1..].iter().all(|&px| px as f32 <= (108.0 + 12.0) * f + 1.0), "{:?}", engine.seen.lock().unwrap());
     }
 
     #[test]
@@ -288,6 +306,19 @@ mod tests {
         assert!(found.lines.is_empty());
         // Only the long run was tried, and it stopped at the first empty piece.
         assert_eq!(engine.seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn pieces_become_dark_on_light_and_larger() {
+        let dark = RgbaImage::from_pixel(20, 10, Rgba([30, 30, 30, 255]));
+        let p = prepare_piece(dark, 30.0, 10.0);
+        assert_eq!(p.dimensions(), (80, 40));
+        assert_eq!(p.get_pixel(5, 5).0[0], 225);
+        let light = RgbaImage::from_pixel(20, 10, Rgba([240, 240, 240, 255]));
+        assert_eq!(prepare_piece(light.clone(), 240.0, 10.0).get_pixel(5, 5).0[0], 240);
+        // Large text is left at its size; tiny text is enlarged at most four times.
+        assert_eq!(prepare_piece(light.clone(), 240.0, 50.0).dimensions(), (20, 10));
+        assert_eq!(prepare_piece(light, 240.0, 5.0).dimensions(), (80, 40));
     }
 
     #[test]
@@ -322,6 +353,27 @@ mod fixture {
         assert!(long.0 < 172 && long.1 >= 172 + 278 - 4, "the key is in one run: {rs:?} band {band:?}");
         let cuts = cut_points(&cols, long, (th * PIECE_HEIGHTS) as u32);
         assert!(cuts.len() >= 2, "{cuts:?}");
+        // On Windows: what each piece reads, so a failure says where it goes wrong.
+        #[cfg(windows)]
+        {
+            let engine = crate::ocr::engine();
+            let bg = background(&img);
+            let mut edges = vec![long.0];
+            edges.extend(&cuts);
+            edges.push(long.1);
+            let reads: Vec<String> = edges
+                .windows(2)
+                .map(|p| {
+                    let piece = image::imageops::crop_imm(&img, p[0], band.0, p[1] - p[0], band.1 - band.0).to_image();
+                    let m = (th / 2.0).ceil() as u32;
+                    let mut padded = RgbaImage::from_pixel(piece.width() + 2 * m, piece.height() + 2 * m, *img.get_pixel(0, band.0));
+                    image::imageops::replace(&mut padded, &piece, m as i64, m as i64);
+                    let r = engine.recognize(&prepare_piece(padded, bg, th), Some("en-US")).unwrap();
+                    r.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>().join(" / ")
+                })
+                .collect();
+            assert!(reads.iter().all(|r| !r.trim().is_empty()), "pieces read as {reads:?}");
+        }
         if let Some(dir) = std::env::var_os("LUMELA_DUMP_PIECES") {
             let mut edges = vec![long.0];
             edges.extend(&cuts);
