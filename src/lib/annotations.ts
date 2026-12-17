@@ -8,6 +8,7 @@ import type { ToolStyle } from "./store";
 export type ArrowStyle = "straight" | "curved" | "line" | "double";
 export type ShapeKind = "rect" | "ellipse" | "highlight";
 export type RedactMode = "solid" | "pixelate" | "blur";
+export type PenMode = "pen" | "highlighter";
 
 interface Base { id: string }
 export interface ArrowAnn extends Base {
@@ -23,7 +24,9 @@ export interface TextAnn extends Base { kind: "text"; x: number; y: number; text
 export interface RedactAnn extends Base { kind: "redact"; x: number; y: number; w: number; h: number; mode: RedactMode; color: string }
 /** Numbered step marker. (x, y) is the centre, `size` the radius. */
 export interface StepAnn extends Base { kind: "step"; x: number; y: number; n: number; color: string; size: number }
-export type Annotation = ArrowAnn | ShapeAnn | TextAnn | RedactAnn | StepAnn;
+/** Freehand stroke. `points` is a flat [x0, y0, x1, y1, …] list. */
+export interface PenAnn extends Base { kind: "pen"; points: number[]; color: string; width: number; highlighter: boolean }
+export type Annotation = ArrowAnn | ShapeAnn | TextAnn | RedactAnn | StepAnn | PenAnn;
 
 /** Pixels the redact effects read from. */
 export interface RenderContext { source: CanvasImageSource & { width: number; height: number }; crop: Box }
@@ -54,6 +57,8 @@ export function bounds(a: Annotation): Box {
     }
     case "step":
       return { x: a.x - a.size, y: a.y - a.size, w: a.size * 2, h: a.size * 2 };
+    case "pen":
+      return pointsBounds(a.points);
     case "text": {
       const lines = a.text.split("\n");
       return { x: a.x, y: a.y, w: Math.max(...lines.map((l) => l.length)) * a.size * 0.6, h: lines.length * a.size * 1.2 };
@@ -66,8 +71,59 @@ export function bounds(a: Annotation): Box {
 /** Moves an annotation by (dx, dy). */
 export function translate(a: Annotation, dx: number, dy: number): Annotation {
   if (a.kind === "arrow") return { ...a, x1: a.x1 + dx, y1: a.y1 + dy, x2: a.x2 + dx, y2: a.y2 + dy, cx: a.cx + dx, cy: a.cy + dy };
+  if (a.kind === "pen") return { ...a, points: a.points.map((v, i) => v + (i % 2 ? dy : dx)) };
   return { ...a, x: a.x + dx, y: a.y + dy };
 }
+
+// ------------------------------------------------------------------ pen strokes
+
+/** Box around a flat point list (the line's centre, without its width). */
+export function pointsBounds(points: number[]): Box {
+  if (points.length < 2) return { x: 0, y: 0, w: 0, h: 0 };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i + 1 < points.length; i += 2) {
+    x0 = Math.min(x0, points[i]); x1 = Math.max(x1, points[i]);
+    y0 = Math.min(y0, points[i + 1]); y1 = Math.max(y1, points[i + 1]);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * Adds (x, y) to a stroke unless it is closer than `minDist` to the last point, so long
+ * strokes stay light in the saved history. Returns the same array when the point is skipped.
+ */
+export function appendPoint(points: number[], x: number, y: number, minDist: number): number[] {
+  const n = points.length;
+  if (n >= 2 && Math.hypot(x - points[n - 2], y - points[n - 1]) < minDist) return points;
+  return [...points, x, y];
+}
+
+/** Thins a whole stroke the same way, always keeping the first and last points. */
+export function thinPoints(points: number[], minDist: number): number[] {
+  if (points.length <= 4) return points.slice();
+  let out = points.slice(0, 2);
+  for (let i = 2; i + 1 < points.length - 2; i += 2) out = appendPoint(out, points[i], points[i + 1], minDist);
+  const lx = points[points.length - 2], ly = points[points.length - 1];
+  const n = out.length;
+  // The end point always stays: drop the kept point before it instead when they are too close.
+  if (n >= 4 && Math.hypot(lx - out[n - 2], ly - out[n - 1]) < minDist) out = out.slice(0, -2);
+  return [...out, lx, ly];
+}
+
+/** Total length of a stroke. */
+export function strokeLength(points: number[]): number {
+  let len = 0;
+  for (let i = 2; i + 1 < points.length; i += 2) len += Math.hypot(points[i] - points[i - 2], points[i + 1] - points[i - 1]);
+  return len;
+}
+
+/** Scales a stroke about (0, 0) and moves it, as the transformer does to its node. */
+export function transformPoints(points: number[], sx: number, sy: number, dx: number, dy: number): number[] {
+  return points.map((v, i) => (i % 2 ? v * sy + dy : v * sx + dx));
+}
+
+/** Opacity of a highlighter stroke (the same as the highlight shape, a little stronger for thin lines). */
+export const HIGHLIGHTER_OPACITY = 0.4;
 
 // ------------------------------------------------------------------ steps
 
@@ -199,6 +255,13 @@ export function buildNode(a: Annotation, rc: RenderContext | null): Konva.Shape 
         },
       });
     }
+    case "pen":
+      return new Konva.Line({
+        ...common, points: a.points.length === 2 ? [...a.points, ...a.points] : a.points,
+        stroke: a.color, strokeWidth: a.width, tension: 0.4, lineCap: "round", lineJoin: "round",
+        hitStrokeWidth: Math.max(16, a.width * 2),
+        ...(a.highlighter ? { opacity: HIGHLIGHTER_OPACITY, lineCap: "square" as const } : {}),
+      });
     case "redact": {
       // Keep the complete box as the node geometry. populate() clips it to the image,
       // so dragging and resizing never replace the stored box with its visible slice.
@@ -315,6 +378,13 @@ export function applyStyle(a: Annotation, s: Partial<ToolStyle>, unit: number): 
       return { ...a, mode: s.redactMode ?? a.mode, color: s.redactColor ?? a.color };
     case "step":
       return { ...a, color: s.stepColor ?? a.color, size: s.stepSize !== undefined ? s.stepSize * unit : a.size };
+    case "pen": {
+      // Pen and highlighter keep their own colour and width; the stroke follows the mode it ends up in.
+      const highlighter = s.penMode !== undefined ? s.penMode === "highlighter" : a.highlighter;
+      const color = highlighter ? s.highlighterColor : s.penColor;
+      const width = highlighter ? s.highlighterWidth : s.penWidth;
+      return { ...a, highlighter, color: color ?? a.color, width: width !== undefined ? width * unit : a.width };
+    }
   }
 }
 

@@ -49,6 +49,8 @@ export function installBrowserMock() {
   const savedState = JSON.stringify({
     annotations: [{ id: "h1", kind: "arrow", x1: 900, y1: 600, x2: 700, y2: 400, cx: 0, cy: 0, style: "straight", color: "#34c759", width: 6 }],
   });
+  // Editor state the editor saved per history entry, returned when it is reopened.
+  const putStates = new Map<string, string>();
   // ?perm=denied simulates macOS without Screen Recording access.
   let permission = new URLSearchParams(location.search).get("perm") ?? "granted";
   let appSettings = { hideAtLaunch: false, hideEditorWhileCapturing: true, keepHistory: true };
@@ -68,8 +70,13 @@ export function installBrowserMock() {
         await emit("image-loaded", current);
         return current;
       }
-      case "history_get_state": return current.historyId ? savedState : null;
-      case "history_put_state": case "history_delete": return null;
+      case "history_get_state": return current.historyId ? (putStates.get(current.historyId) ?? savedState) : null;
+      case "history_put_state": {
+        const { id, state } = args as { id: string; state: string };
+        putStates.set(id, state);
+        return null;
+      }
+      case "history_delete": return null;
       case "get_app_settings": return appSettings;
       case "set_app_settings": appSettings = (args as { value: typeof appSettings }).value; return null;
       case "plugin:autostart|is_enabled": return false;

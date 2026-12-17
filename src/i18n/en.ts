@@ -28,6 +28,8 @@ export const en = {
     redact: "Redact",
     shape: "Shape",
     step: "Step",
+    pen: "Pen",
+    penModes: { pen: "Pen", highlighter: "Highlighter" },
     ocr: "Select text",
     undo: "Undo (Ctrl+Z)",
     redo: "Redo (Ctrl+Y)",

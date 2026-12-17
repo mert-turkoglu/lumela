@@ -436,6 +436,7 @@ export default function Editor() {
       else if (e.code === "Digit3") a.chooseTool("redact");
       else if (e.code === "Digit4") a.chooseTool("shape");
       else if (e.code === "Digit5") a.chooseTool("step");
+      else if (e.code === "Digit6") a.chooseTool("pen");
       else if (k === "t") a.chooseTool("ocr");
       else if (e.key === "]") a.order(true);
       else if (e.key === "[") a.order(false);

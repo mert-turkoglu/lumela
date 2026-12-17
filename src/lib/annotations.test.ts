@@ -3,6 +3,7 @@ import Konva from "konva";
 import {
   Annotation, applyStyle, bounds, buildClippedRedaction, buildNode, contrastText, defaultControl, emptyHistory, historyReducer,
   nextStepNumber, normRect, populate, renumberSteps, reorder, stepFontSize, translate,
+  appendPoint, HIGHLIGHTER_OPACITY, pointsBounds, strokeLength, thinPoints, transformPoints,
 } from "./annotations";
 import type { Layout } from "./beautify";
 
@@ -258,5 +259,106 @@ describe("buildNode for solid redactions", () => {
       const node = buildNode({ id: "r", kind: "redact", x: 0, y: 0, w: 5, h: 5, mode, color: "#000" }, null);
       expect(node).toBeInstanceOf(Konva.Rect);
     }
+  });
+});
+
+describe("pen strokes", () => {
+  const pen = (points: number[], highlighter = false): Annotation => ({ id: "p", kind: "pen", points, color: "#ff3b30", width: 4, highlighter });
+
+  it("skips points closer than the minimum distance to the last one", () => {
+    let pts = [0, 0];
+    for (const [x, y] of [[0.5, 0.5], [1, 1], [3, 0], [3.5, 0], [6, 0]]) pts = appendPoint(pts, x, y, 2);
+    expect(pts).toEqual([0, 0, 3, 0, 6, 0]);
+  });
+
+  it("returns the same array when a point is skipped, so callers can tell", () => {
+    const pts = [0, 0];
+    expect(appendPoint(pts, 1, 0, 2)).toBe(pts);
+    expect(appendPoint(pts, 2, 0, 2)).not.toBe(pts);
+    expect(appendPoint([], 5, 5, 2)).toEqual([5, 5]);
+  });
+
+  it("thins a dense stroke and keeps both ends", () => {
+    // 101 points 0.5 px apart along a line.
+    const dense = Array.from({ length: 101 }, (_, i) => [i * 0.5, 10]).flat();
+    const thin = thinPoints(dense, 2);
+    expect(thin.slice(0, 2)).toEqual([0, 10]);
+    expect(thin.slice(-2)).toEqual([50, 10]);
+    expect(thin.length / 2).toBeLessThanOrEqual(26);
+    for (let i = 2; i < thin.length; i += 2) expect(Math.hypot(thin[i] - thin[i - 2], thin[i + 1] - thin[i - 1])).toBeGreaterThanOrEqual(2);
+  });
+
+  it("leaves short strokes alone", () => {
+    expect(thinPoints([0, 0], 2)).toEqual([0, 0]);
+    expect(thinPoints([0, 0, 0.1, 0], 2)).toEqual([0, 0, 0.1, 0]);
+  });
+
+  it("measures length and bounds", () => {
+    expect(strokeLength([0, 0, 3, 4, 3, 10])).toBe(11);
+    expect(strokeLength([5, 5])).toBe(0);
+    expect(pointsBounds([10, 20, 4, 30, 8, 25])).toEqual({ x: 4, y: 20, w: 6, h: 10 });
+    expect(bounds(pen([10, 20, 4, 30]))).toEqual({ x: 4, y: 20, w: 6, h: 10 });
+    expect(pointsBounds([])).toEqual({ x: 0, y: 0, w: 0, h: 0 });
+  });
+
+  it("moves every point with translate", () => {
+    expect((translate(pen([1, 2, 3, 4]), 10, -1) as { points: number[] }).points).toEqual([11, 1, 13, 3]);
+  });
+
+  it("scales and moves points like the transformer scales the node", () => {
+    expect(transformPoints([0, 0, 10, 20], 2, 0.5, 5, 6)).toEqual([5, 6, 25, 16]);
+    expect(transformPoints([3, 4], 1, 1, 0, 0)).toEqual([3, 4]);
+  });
+
+  it("draws a round, smoothed line; the highlighter is translucent", () => {
+    const n = buildNode(pen([0, 0, 10, 10, 20, 0]), null) as Konva.Line;
+    expect(n).toBeInstanceOf(Konva.Line);
+    expect(n.points()).toEqual([0, 0, 10, 10, 20, 0]);
+    expect(n.stroke()).toBe("#ff3b30");
+    expect(n.strokeWidth()).toBe(4);
+    expect(n.tension()).toBeGreaterThan(0);
+    expect(n.lineCap()).toBe("round");
+    expect(n.opacity()).toBe(1);
+    expect(n.hitStrokeWidth()).toBeGreaterThanOrEqual(16);
+    expect(n.name()).toBe("annotation");
+    const h = buildNode(pen([0, 0, 10, 10], true), null) as Konva.Line;
+    expect(h.opacity()).toBe(HIGHLIGHTER_OPACITY);
+    expect(h.opacity()).toBeLessThan(1);
+  });
+
+  it("draws a single point as a dot", () => {
+    expect((buildNode(pen([5, 5]), null) as Konva.Line).points()).toEqual([5, 5, 5, 5]);
+  });
+
+  it("applies pen colour and width to pen strokes, highlighter style to highlighter strokes", () => {
+    expect(applyStyle(pen([0, 0]), { penColor: "#0a84ff", penWidth: 6 }, 2)).toMatchObject({ color: "#0a84ff", width: 12, highlighter: false });
+    // The other mode's fields leave the stroke alone.
+    expect(applyStyle(pen([0, 0]), { highlighterColor: "#ffcc00", highlighterWidth: 30 }, 1)).toMatchObject({ color: "#ff3b30", width: 4 });
+    expect(applyStyle(pen([0, 0], true), { highlighterColor: "#34c759" }, 1)).toMatchObject({ color: "#34c759", highlighter: true });
+  });
+
+  it("switches a stroke between pen and highlighter with that mode's style", () => {
+    const hl = applyStyle(pen([0, 0, 1, 1]), { penMode: "highlighter", highlighterColor: "#ffcc00", highlighterWidth: 20 }, 1);
+    expect(hl).toMatchObject({ highlighter: true, color: "#ffcc00", width: 20, points: [0, 0, 1, 1] });
+    expect(applyStyle(hl, { penMode: "pen", penColor: "#111111", penWidth: 3 }, 1)).toMatchObject({ highlighter: false, color: "#111111", width: 3 });
+  });
+
+  it("is left alone by other tools' styles, and others by pen styles", () => {
+    const p = pen([0, 0]);
+    expect(applyStyle(p, { arrowColor: "#000", shapeWidth: 9 }, 1)).toEqual(p);
+    expect(applyStyle(rect("r"), { penColor: "#000", penWidth: 9, penMode: "highlighter" }, 1)).toEqual(rect("r"));
+  });
+
+  it("is saved and restored as plain JSON with the history entry", () => {
+    const list = [pen([1.5, 2, 3, 4], true)];
+    expect(JSON.parse(JSON.stringify({ annotations: list })).annotations).toEqual(list);
+  });
+
+  it("is drawn by populate with the others", () => {
+    const L = { width: 100, height: 100, image: { x: 10, y: 10, w: 80, h: 80 } } as unknown as Layout;
+    // A group stands in for the layer, as in the populate tests above (no canvas in node).
+    const g = populate(new Konva.Group() as unknown as Konva.Layer, [rect("r"), pen([0, 0, 5, 5])], L, null);
+    expect(g.find(".annotation").map((n) => n.id())).toEqual(["r", "p"]);
+    expect(g.getChildren()[1]).toBeInstanceOf(Konva.Line);
   });
 });
