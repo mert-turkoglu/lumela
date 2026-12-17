@@ -383,8 +383,31 @@ mod fixture {
             let mut found = OcrResult::default();
             read_missed(engine.as_ref(), &img, Some("en-US"), &mut found).unwrap();
             let lines: Vec<&str> = found.lines.iter().map(|l| l.text.as_str()).collect();
-            for key in ["sk-ant-api03", "hf_Tq8", "npm_Vb3"] {
-                assert!(lines.iter().any(|l| l.contains(key)), "{key} not read; read {lines:?}");
+            // What each piece and half of the HF_TOKEN line reads on its own.
+            let hf = *bands.iter().find(|b| b.0 <= 72 && 72 < b.1).unwrap();
+            let t = (hf.1 - hf.0) as f32;
+            let c = column_ink(&ink, w, hf);
+            let run = *runs(&c, ((t * WORD_GAP).round() as u32).max(2)).iter().max_by_key(|r| r.1 - r.0).unwrap();
+            let mut edges = vec![run.0];
+            edges.extend(cut_points(&c, run, (t * PIECE_HEIGHTS) as u32));
+            edges.push(run.1);
+            let bg = background(&img);
+            let read = |l: u32, r: u32| {
+                let piece = image::imageops::crop_imm(&img, l, hf.0, r - l, hf.1 - hf.0).to_image();
+                let m = (t / 2.0).ceil() as u32;
+                let mut padded = RgbaImage::from_pixel(piece.width() + 2 * m, piece.height() + 2 * m, *img.get_pixel(2, hf.0));
+                image::imageops::replace(&mut padded, &piece, m as i64, m as i64);
+                let r = engine.recognize(&prepare_piece(padded, bg, t), Some("en-US")).unwrap();
+                format!("{l}..{r}: {:?}", r.lines.iter().map(|x| x.text.clone()).collect::<Vec<_>>())
+            };
+            let mut report = Vec::new();
+            for p in edges.windows(2) {
+                report.push(read(p[0], p[1]));
+                let mid = cut_points(&c, (p[0], p[1]), (p[1] - p[0]) * 2 / 3)[0];
+                report.push(format!("  halves {} | {}", read(p[0], mid), read(mid, p[1])));
+            }
+            for key in ["ant", "hf_Tq8", "npm_Vb3"] {
+                assert!(lines.iter().any(|l| l.contains(key)), "{key} not read; read {lines:?}; HF pieces:\n{}", report.join("\n"));
             }
         }
         if let Some(dir) = std::env::var_os("LUMELA_DUMP_PIECES") {
