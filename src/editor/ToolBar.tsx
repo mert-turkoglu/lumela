@@ -1,5 +1,5 @@
-import { BringToFront, EyeOff, ListOrdered, MousePointer2, MoveUpRight, Redo2, ScanText, SendToBack, Shapes, Sparkles, Trash2, Type, Undo2, type LucideIcon } from "lucide-react";
-import type { Annotation, ArrowStyle, RedactMode, ShapeKind } from "../lib/annotations";
+import { BringToFront, EyeOff, ListOrdered, MousePointer2, MoveUpRight, PenLine, Redo2, ScanText, SendToBack, Shapes, Sparkles, Trash2, Type, Undo2, type LucideIcon } from "lucide-react";
+import type { Annotation, ArrowStyle, PenMode, RedactMode, ShapeKind } from "../lib/annotations";
 import { PALETTE, ToolStyle, useStore } from "../lib/store";
 import type { Tool } from "./AnnotationLayer";
 import { useT } from "../i18n";
@@ -12,6 +12,7 @@ const TOOLS: { id: Tool; label: (t: Dict) => string; key: string; Icon: LucideIc
   { id: "redact", label: (t) => t.tools.redact, key: "3", Icon: EyeOff },
   { id: "shape", label: (t) => t.tools.shape, key: "4", Icon: Shapes },
   { id: "step", label: (t) => t.tools.step, key: "5", Icon: ListOrdered },
+  { id: "pen", label: (t) => t.tools.pen, key: "6", Icon: PenLine },
   { id: "ocr", label: (t) => t.tools.ocr, key: "T", Icon: ScanText },
 ];
 
@@ -138,6 +139,33 @@ export default function ToolBar(p: Props) {
             <Colors value={style.shapeColor} onChange={(shapeColor) => change({ shapeColor })} />
           </>
         )}
+        {context === "pen" && (() => {
+          // The selection's mode when it is all one; otherwise the tool's.
+          const pens = p.selection.filter((a) => a.kind === "pen");
+          const mode: PenMode = pens.length && pens.every((a) => a.highlighter === pens[0].highlighter)
+            ? (pens[0].highlighter ? "highlighter" : "pen") : style.penMode;
+          const hl = mode === "highlighter";
+          return (
+            <>
+              <Segmented<PenMode>
+                value={mode}
+                // Switching carries that mode's own colour and width to a selected stroke.
+                onChange={(penMode) => change(penMode === "highlighter"
+                  ? { penMode, highlighterColor: style.highlighterColor, highlighterWidth: style.highlighterWidth }
+                  : { penMode, penColor: style.penColor, penWidth: style.penWidth })}
+                options={[["pen", t.tools.penModes.pen], ["highlighter", t.tools.penModes.highlighter]]}
+              />
+              <Range
+                label={t.tools.width} value={hl ? style.highlighterWidth : style.penWidth} min={1} max={hl ? 60 : 30}
+                onChange={(w) => change(hl ? { highlighterWidth: w } : { penWidth: w })}
+              />
+              <Colors
+                value={hl ? style.highlighterColor : style.penColor}
+                onChange={(c) => change(hl ? { highlighterColor: c } : { penColor: c })}
+              />
+            </>
+          );
+        })()}
         {context === "step" && (
           <>
             <Range label={t.tools.size} value={style.stepSize} min={8} max={60} onChange={(stepSize) => change({ stepSize })} />

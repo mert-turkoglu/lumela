@@ -429,6 +429,175 @@ check("arrows have end handles instead of a resize box", (await selectAt(575, 68
 await rz.screenshot({ path: join(out, "14-resize-handles.png") });
 await rz.close();
 
+// Pen and highlighter: draw, select, recolour, move, resize, undo, delete, export and history.
+const pn = await browser.newPage({ viewport: { width: 1500, height: 950 }, locale: "en-US" });
+pn.on("pageerror", (e) => errors.push(String(e)));
+await pn.addInitScript(() => {
+  localStorage.setItem("scs.settings.v1", JSON.stringify({
+    state: { beautify: { autoBalance: false, autoBackground: false, padding: 10, inset: 0, ratio: "auto" } }, version: 0,
+  }));
+});
+await pn.goto(url);
+await pn.waitForSelector(".annotation-layer canvas", { timeout: 15000 });
+await pn.waitForTimeout(300);
+const pbox = await pn.locator(".annotation-layer").boundingBox();
+const fit = pbox.width / LW;
+const pat = (x, y) => ({ x: pbox.x + ((PAD + x) / LW) * pbox.width, y: pbox.y + ((PAD + y) / LH) * pbox.height });
+const pframes = () => pn.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const pTool = async (key, tool) => {
+  await pn.keyboard.press(key);
+  await pn.waitForFunction((t) => window.__scs?.tool === t, tool, { timeout: 5000 });
+  await pframes();
+};
+const pens = () => pn.evaluate(() => window.__scs.annotations.filter((a) => a.kind === "pen"));
+/** Presses at the first point, moves through the rest with `steps` moves each, releases. */
+const stroke = async (pts, steps = 12) => {
+  const [first, ...rest] = pts.map(([x, y]) => pat(x, y));
+  await pn.mouse.move(first.x, first.y);
+  await pn.mouse.down();
+  for (const q of rest) await pn.mouse.move(q.x, q.y, { steps });
+  await pn.mouse.up();
+  await pframes();
+};
+const UNIT = 1.28; // beautify.unit for the 1280×800 fake screenshot
+
+await pTool("Digit6", "pen");
+check("6 picks the pen tool", (await pn.evaluate(() => window.__scs.tool)) === "pen");
+check("pen tool shows Pen and Highlighter", (await pn.locator(".toolbar2 .segmented button", { hasText: /^Highlighter$/ }).count()) === 1);
+// A zigzag, then a slow tail of 60 tiny moves over 20 px that thinning should mostly drop.
+await stroke([[300, 650], [400, 700], [500, 650], [600, 700], [620, 700]], 15);
+let [p1] = await pens();
+check("drawing with the pen adds a stroke", (await pens()).length === 1 && !p1.highlighter, JSON.stringify(p1 && { ...p1, points: p1.points.length }));
+check("the stroke has the pen colour and width", p1?.color === "#ff3b30" && Math.abs(p1.width - 4 * UNIT) < 1e-6, `${p1?.color} ${p1?.width}`);
+const xs = p1.points.filter((_, i) => i % 2 === 0), ys = p1.points.filter((_, i) => i % 2 === 1);
+check("the stroke follows the pointer in image pixels",
+  Math.abs(Math.min(...xs) - 300) < 3 && Math.abs(Math.max(...xs) - 620) < 3 && Math.abs(Math.min(...ys) - 650) < 3 && Math.abs(Math.max(...ys) - 700) < 3,
+  `x ${Math.min(...xs).toFixed(1)}–${Math.max(...xs).toFixed(1)}, y ${Math.min(...ys).toFixed(1)}–${Math.max(...ys).toFixed(1)}`);
+const minGap = Math.min(...xs.slice(1).map((x, i) => Math.hypot(x - xs[i], ys[i + 1] - ys[i])));
+check("points closer than 2 screen px are skipped", minGap >= 2 / fit - 1e-6, `smallest gap ${minGap.toFixed(2)} px, limit ${(2 / fit).toFixed(2)}`);
+await stroke([[300, 740], [320, 740]], 60);
+const tail = (await pens())[1];
+check("a slow stroke keeps few points", tail && tail.points.length / 2 <= 20 / (2 / fit) + 2, `${tail?.points.length / 2} points`);
+await pn.keyboard.press("Control+z");
+await pframes();
+check("undo removes the last stroke", (await pens()).length === 1);
+// A click without moving is not a stroke.
+const dot = pat(900, 650);
+await pn.mouse.click(dot.x, dot.y);
+await pframes();
+check("a click without dragging adds nothing", (await pens()).length === 1);
+
+// Select by clicking on the stroke, recolour it.
+await pTool("KeyV", "select");
+const onStroke = pat(p1.points[0], p1.points[1]);
+await pn.mouse.click(onStroke.x, onStroke.y);
+const penSelected = await pn.waitForFunction((id) => window.__scs.selected.length === 1 && window.__scs.selected[0] === id, p1.id, { timeout: 5000 })
+  .then(() => true, () => false);
+check("clicking a stroke selects it", penSelected);
+check("a selected stroke shows the pen options", (await pn.locator(".toolbar2 .segmented button.active", { hasText: /^Pen$/ }).count()) === 1);
+await pn.locator('.colors .dot[title="#0a84ff"]').first().click();
+await pframes();
+[p1] = await pens();
+check("recolouring the selected stroke", p1.color === "#0a84ff");
+
+// Move it by dragging.
+// From a point inside the stroke: its first point is the box's corner, where the resize handle sits.
+const beforeMove = p1.points;
+const mi = 2 * Math.floor(beforeMove.length / 8);
+const from = pat(beforeMove[mi], beforeMove[mi + 1]), to = pat(beforeMove[mi] + 50, beforeMove[mi + 1] - 40);
+await pn.mouse.move(from.x, from.y);
+await pn.mouse.down();
+await pn.mouse.move(to.x, to.y, { steps: 8 });
+await pn.mouse.up();
+await pframes();
+[p1] = await pens();
+const moved = p1.points.map((v, i) => v - beforeMove[i]);
+check("dragging moves every point", moved.every((d, i) => Math.abs(d - (i % 2 ? -40 : 50)) < 2), JSON.stringify(moved.slice(0, 4).map((d) => d.toFixed(1))));
+
+// Resize with the transformer's bottom-right anchor: the points scale away from the top-left.
+const anchor = await pn.evaluate(() => {
+  const a = window.__scsStage.findOne(".bottom-right");
+  const tl = window.__scsStage.findOne(".top-left");
+  return a && tl ? { br: a.getAbsolutePosition(), tl: tl.getAbsolutePosition() } : null;
+});
+check("a selected stroke has resize handles", !!anchor);
+const beforeResize = p1.points;
+const b0 = { x: Math.min(...beforeResize.filter((_, i) => i % 2 === 0)), w: Math.max(...beforeResize.filter((_, i) => i % 2 === 0)) - Math.min(...beforeResize.filter((_, i) => i % 2 === 0)) };
+await pn.mouse.move(pbox.x + anchor.br.x, pbox.y + anchor.br.y);
+await pn.mouse.down();
+await pn.mouse.move(pbox.x + anchor.br.x + 120 * fit, pbox.y + anchor.br.y + 30 * fit, { steps: 8 });
+await pn.mouse.up();
+await pframes();
+[p1] = await pens();
+const rx = p1.points.filter((_, i) => i % 2 === 0);
+const w1 = Math.max(...rx) - Math.min(...rx);
+check("resizing scales the stroke", w1 > b0.w + 80 && Math.abs(Math.min(...rx) - b0.x) < 3, `width ${b0.w.toFixed(1)} → ${w1.toFixed(1)}, left ${b0.x.toFixed(1)} → ${Math.min(...rx).toFixed(1)}`);
+check("resizing keeps the line width", Math.abs(p1.width - 4 * UNIT) < 1e-6, String(p1.width));
+await pn.keyboard.press("Control+z");
+await pframes();
+check("undo brings back the size before resizing", JSON.stringify((await pens())[0].points) === JSON.stringify(beforeResize));
+await pn.keyboard.press("Delete");
+await pframes();
+check("delete removes the stroke", (await pens()).length === 0);
+await pn.keyboard.press("Control+z");
+await pframes();
+check("undo brings the deleted stroke back", (await pens()).length === 1);
+
+// Highlighter: its own colour and width, translucent over the screenshot.
+await pTool("Digit6", "pen");
+await pn.locator(".toolbar2 .segmented button", { hasText: /^Highlighter$/ }).click();
+await stroke([[110, 182], [400, 182]], 20);
+const hl = (await pens()).find((a) => a.highlighter);
+check("the highlighter draws a highlighter stroke", !!hl && hl.color === "#ffcc00" && Math.abs(hl.width - 20 * UNIT) < 1e-6, JSON.stringify(hl && { color: hl.color, width: hl.width }));
+check("the pen remembers highlighter mode", await pn.evaluate(() => JSON.parse(localStorage.getItem("scs.settings.v1")).state.tools.penMode === "highlighter"));
+await pn.screenshot({ path: join(out, "13-pen-and-highlighter.png") });
+
+// The saved image has the strokes: solid pen colour on the line, a see-through yellow on white.
+const penNow = (await pens()).find((a) => !a.highlighter);
+await pn.evaluate(() => { window.__lastExport = null; });
+await pn.keyboard.press("Control+s");
+await pn.waitForFunction(() => window.__lastExport?.cmd === "save_bytes", null, { timeout: 5000 });
+const [penPx, hlPx] = await pn.evaluate(async ({ pad, pts }) => {
+  const raw = window.__lastExport.bytes;
+  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(Object.values(raw));
+  const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  const c = new OffscreenCanvas(bmp.width, bmp.height);
+  const g = c.getContext("2d");
+  g.drawImage(bmp, 0, 0);
+  return pts.map(([x, y]) => [...g.getImageData(Math.round(pad + x), Math.round(pad + y), 1, 1).data]);
+}, { pad: PAD, pts: [[penNow.points[mi], penNow.points[mi + 1]], [392, 182]] });
+check("export draws the pen stroke in its colour", Math.abs(penPx[0] - 10) < 30 && Math.abs(penPx[1] - 132) < 30 && penPx[2] > 220, JSON.stringify(penPx));
+// #ffcc00 at 40% over white is about (255, 235, 153): yellow, but not the solid colour.
+check("export draws the highlighter see-through", hlPx[0] > 245 && Math.abs(hlPx[1] - 235) < 12 && Math.abs(hlPx[2] - 153) < 20, JSON.stringify(hlPx));
+
+// Switching a selected highlighter stroke to the pen: it takes the pen's current colour (blue since the recolour) and width.
+await pTool("KeyV", "select");
+const onHl = pat(hl.points[0] + 40, hl.points[1]);
+await pn.mouse.click(onHl.x, onHl.y);
+await pn.waitForFunction((id) => window.__scs.selected[0] === id, hl.id, { timeout: 5000 }).catch(() => {});
+await pn.locator(".toolbar2 .segmented button", { hasText: /^Pen$/ }).click();
+await pframes();
+const switched = (await pens()).find((a) => a.id === hl.id);
+check("a highlighter stroke can be switched to the pen", switched && !switched.highlighter && switched.color === "#0a84ff" && Math.abs(switched.width - 4 * UNIT) < 1e-6,
+  JSON.stringify(switched && { h: switched.highlighter, c: switched.color, w: switched.width }));
+
+// Saved with the history entry: reopen it and the stroke is still there.
+await pn.locator("button", { hasText: "History" }).first().click();
+await pn.locator(".history-item").first().click();
+await pn.waitForFunction(() => window.__scs.annotations.some((a) => a.id === "h1"), null, { timeout: 5000 });
+await pTool("Digit6", "pen");
+await stroke([[200, 400], [260, 430], [320, 400]], 10);
+const histPen = (await pens()).at(-1);
+await pn.waitForTimeout(1100); // the editor saves its state 800 ms after the last change
+await pn.evaluate(() => window.__scs.annotations.length);
+await pn.locator("button", { hasText: "History" }).first().click();
+await pn.locator(".history-item").first().click();
+await pn.waitForFunction(() => window.__scs.history.past.length === 0, null, { timeout: 5000 });
+await pframes();
+const reopened = (await pens()).find((a) => a.id === histPen?.id);
+check("a stroke is saved with the history entry", !!reopened && JSON.stringify(reopened.points) === JSON.stringify(histPen.points));
+await pn.close();
+
 // macOS permission dialog: shown when access is denied, Reset clears the grant and
 // then opens System Settings.
 const pp = await browser.newPage({ viewport: { width: 1200, height: 800 }, locale: "en-US" });

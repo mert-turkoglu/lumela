@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { ArrowStyle, RedactMode, ShapeKind } from "./annotations";
+import type { ArrowStyle, PenMode, RedactMode, ShapeKind } from "./annotations";
 import { BeautifySettings, DEFAULT_SETTINGS } from "./beautify";
 import type { ExportFormat, RedactCategories } from "./ipc";
 
@@ -59,6 +59,11 @@ export interface ToolStyle {
   stepColor: string;
   /** Radius of a step marker. */
   stepSize: number;
+  penMode: PenMode;
+  penColor: string;
+  penWidth: number;
+  highlighterColor: string;
+  highlighterWidth: number;
 }
 
 export const DEFAULT_TOOL_STYLE: ToolStyle = {
@@ -75,6 +80,11 @@ export const DEFAULT_TOOL_STYLE: ToolStyle = {
   redactColor: "#111111",
   stepColor: "#ff3b30",
   stepSize: 18,
+  penMode: "pen",
+  penColor: "#ff3b30",
+  penWidth: 4,
+  highlighterColor: "#ffcc00",
+  highlighterWidth: 20,
 };
 
 export const PALETTE = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#0a84ff", "#af52de", "#ffffff", "#111111"];

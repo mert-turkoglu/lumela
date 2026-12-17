@@ -1,12 +1,16 @@
 import Konva from "konva";
 import { useEffect, useRef } from "react";
 import {
-  Annotation, ArrowAnn, buildNode, defaultControl, newId, nextStepNumber, normRect, populate, RenderContext, translate,
+  Annotation, appendPoint, ArrowAnn, buildNode, defaultControl, newId, nextStepNumber, normRect, pointsBounds, populate, RenderContext,
+  transformPoints, translate,
 } from "../lib/annotations";
 import type { Layout } from "../lib/beautify";
 import type { ToolStyle } from "../lib/store";
 
-export type Tool = "select" | "arrow" | "text" | "shape" | "redact" | "step" | "ocr";
+export type Tool = "select" | "arrow" | "text" | "shape" | "redact" | "step" | "pen" | "ocr";
+
+/** Pen points closer than this many screen pixels to the last one are skipped. */
+export const PEN_MIN_SCREEN_DIST = 2;
 
 export interface AnnotationLayerProps {
   layout: Layout;
@@ -77,12 +81,29 @@ export default function AnnotationLayer(props: AnnotationLayerProps) {
       if (tool === "redact") {
         return { id, kind: "redact", x: p.x, y: p.y, w: 0, h: 0, mode: style.redactMode, color: style.redactColor };
       }
+      if (tool === "pen") {
+        const hl = style.penMode === "highlighter";
+        return {
+          id, kind: "pen", points: [p.x, p.y], highlighter: hl,
+          color: hl ? style.highlighterColor : style.penColor, width: (hl ? style.highlighterWidth : style.penWidth) * unit,
+        };
+      }
       return null;
     };
 
     const updateDraft = (p: { x: number; y: number }, shift: boolean) => {
       if (!draft) return;
-      if (draft.kind === "arrow") {
+      if (draft.kind === "pen") {
+        const points = appendPoint(draft.points, p.x, p.y, PEN_MIN_SCREEN_DIST / propsRef.current.fit);
+        if (points === draft.points) return;
+        draft = { ...draft, points };
+        // Long strokes: move the points of the live line instead of rebuilding it.
+        if (draftNode) {
+          (draftNode as Konva.Line).points(points);
+          layer.batchDraw();
+          return;
+        }
+      } else if (draft.kind === "arrow") {
         let { x, y } = p;
         if (shift) {
           // Snap to 45° steps.
@@ -156,7 +177,13 @@ export default function AnnotationLayer(props: AnnotationLayerProps) {
       draftNode = null;
       const p = propsRef.current;
       const min = 4 * p.unit;
-      const big = a.kind === "arrow" ? Math.hypot(a.x2 - a.x1, a.y2 - a.y1) > min : "w" in a && a.w > min && a.h > min;
+      let big: boolean;
+      if (a.kind === "arrow") big = Math.hypot(a.x2 - a.x1, a.y2 - a.y1) > min;
+      else if (a.kind === "pen") {
+        // A stroke counts once it leaves a small spot; a straight underline is fine.
+        const b = pointsBounds(a.points);
+        big = Math.max(b.w, b.h) > min;
+      } else big = "w" in a && a.w > min && a.h > min;
       if (big) p.onCommit([...p.annotations, a]);
       else layer.batchDraw();
     };
@@ -268,6 +295,10 @@ export default function AnnotationLayer(props: AnnotationLayerProps) {
           // The node's box is the circle's bounding square; the model stores the centre.
           const r = Math.max(4, a.size * Math.min(sx, sy));
           changed.set(a.id, { ...a, x: n.x() + r, y: n.y() + r, size: r });
+        }
+        else if (a.kind === "pen") {
+          changed.set(a.id, { ...a, points: transformPoints(a.points, sx, sy, n.x(), n.y()) });
+          n.position({ x: 0, y: 0 });
         }
         else if (a.kind === "shape" && a.shape === "ellipse") {
           const rx = (n as Konva.Ellipse).radiusX() * sx, ry = (n as Konva.Ellipse).radiusY() * sy;
