@@ -50,6 +50,7 @@ export function installBrowserMock() {
     annotations: [{ id: "h1", kind: "arrow", x1: 900, y1: 600, x2: 700, y2: 400, cx: 0, cy: 0, style: "straight", color: "#34c759", width: 6 }],
   });
   // ?perm=denied simulates macOS without Screen Recording access.
+  let lastHeaders: Record<string, string> = {};
   let permission = new URLSearchParams(location.search).get("perm") ?? "granted";
   let appSettings = { hideAtLaunch: false, hideEditorWhileCapturing: true, keepHistory: true };
   mockIPC(async (cmd, args) => {
@@ -101,14 +102,31 @@ export function installBrowserMock() {
       case "open_permission_settings": case "restart_app":
         console.info("[mock]", cmd);
         return null;
-      case "copy_rgba": case "save_bytes": case "set_shortcuts": case "suspend_shortcuts": case "copy_text":
+      case "copy_rgba": case "save_bytes": case "set_shortcuts": case "suspend_shortcuts": case "copy_text": {
         console.info("[mock]", cmd, args);
-        // Keep the exported bytes so the smoke test can check what would reach the file or clipboard.
-        if (cmd === "save_bytes" || cmd === "copy_rgba") (window as unknown as { __lastExport: unknown }).__lastExport = { cmd, bytes: args };
-        return cmd === "save_bytes" ? "C:\\mock\\saved.png" : null;
+        // Keep the exported bytes (and headers) so the smoke test can check what would reach the file or clipboard.
+        const headers = lastHeaders;
+        if (cmd === "save_bytes" || cmd === "copy_rgba") (window as unknown as { __lastExport: unknown }).__lastExport = { cmd, bytes: args, headers };
+        if (cmd !== "save_bytes") return null;
+        const path = decodeURIComponent(headers.path ?? "");
+        return path || `C:\\mock\\saved.${headers.ext ?? "png"}`;
+      }
+      // Save As: the path the smoke test put in window.__saveAsPath (null = cancelled).
+      case "plugin:dialog|save":
+        console.info("[mock]", cmd, JSON.stringify(args));
+        (window as unknown as { __saveDialog: unknown }).__saveDialog = args;
+        return (window as unknown as { __saveAsPath?: string | null }).__saveAsPath ?? null;
       default:
         console.info("[mock] unhandled", cmd, args);
         return null;
     }
   }, { shouldMockEvents: true });
+  // mockIPC drops the options of invoke(); keep the headers, which carry save_bytes' format and quality.
+  const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown, o?: { headers?: unknown }) => Promise<unknown> } }).__TAURI_INTERNALS__;
+  const inner = internals.invoke;
+  internals.invoke = (cmd, args, options) => {
+    const h = options?.headers;
+    lastHeaders = h instanceof Headers ? Object.fromEntries(h.entries()) : ((h ?? {}) as Record<string, string>);
+    return inner(cmd, args, options);
+  };
 }

@@ -65,7 +65,7 @@ Lumela yeni sürümleri arka planda kontrol eder ve tek tıkla güncelleme sunar
 | **Not ekleme** | Oklar (düz, eğri, çift yönlü, çizgi), metin, dikdörtgen, elips, vurgulama ve numaralı adımlar. Taşıma, boyutlandırma, katman sırası ve geri al/yinele. |
 | **Gizleme** | Pikselleştirme, bulanıklaştırma veya düz kutular. **Otomatik gizleme** e-postaları, kredi kartı numaralarını, IBAN'ları, IP adreslerini ve API anahtarlarını tek tıkla bulur; açarsanız telefon numaralarını da. |
 | **Metin kopyalama** | Cihaz üzerinde metin tanıma: görüntüdeki kelimeleri seçip kopyalayın. |
-| **Dışa aktarma** | Kopyala, kaydet, PNG/JPEG olarak farklı kaydet veya doğrudan başka bir uygulamaya sürükle. Kayıpsız PNG sıkıştırma. İsteğe bağlı filigran. |
+| **Dışa aktarma** | Kopyala, kaydet, PNG/JPEG/WebP olarak farklı kaydet veya doğrudan başka bir uygulamaya sürükle. Kayıpsız PNG sıkıştırma, ayarlanabilir JPEG/WebP kalitesi. İsteğe bağlı filigran. |
 | **Düzen** | Hazır ayarlar, düzenlemeleriyle birlikte geçmiş ekran görüntüleri ve ayarlanabilir kısayollar. |
 | **Arayüz dili** | İngilizce ve Türkçe. [Kendi dilinizi ekleyin!](CONTRIBUTING.md#translations) |
 

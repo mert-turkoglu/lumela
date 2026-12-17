@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { blobQuality, bytesAre, clampQuality, DEFAULT_QUALITY, ExportFormat, extFor, mimeFor } from "./exportFormat";
 
 export type CaptureMode = "area" | "window" | "fullscreen";
 export type ImageSource = CaptureMode | "file" | "clipboard" | "history";
@@ -92,14 +93,22 @@ export async function copyCanvas(canvas: HTMLCanvasElement) {
   });
 }
 
-export type ExportFormat = "png" | "jpeg";
+export type { ExportFormat } from "./exportFormat";
 
-function encode(canvas: HTMLCanvasElement, format: ExportFormat): Promise<Uint8Array> {
+/** Encoded file bytes, or null when the webview cannot encode `format` (WebP in WebKit). */
+function encode(canvas: HTMLCanvasElement, format: ExportFormat, quality: number): Promise<Uint8Array | null> {
   return new Promise((resolve, reject) =>
     canvas.toBlob(
-      (b) => (b ? b.arrayBuffer().then((a) => resolve(new Uint8Array(a)), reject) : reject(new Error("encode failed"))),
-      format === "png" ? "image/png" : "image/jpeg",
-      0.92,
+      (b) => {
+        if (!b) return reject(new Error("encode failed"));
+        b.arrayBuffer().then((a) => {
+          const bytes = new Uint8Array(a);
+          // Browsers that cannot encode a type quietly return PNG instead.
+          resolve(bytesAre(bytes, format) ? bytes : null);
+        }, reject);
+      },
+      mimeFor(format),
+      blobQuality(quality),
     ),
   );
 }
@@ -107,16 +116,22 @@ function encode(canvas: HTMLCanvasElement, format: ExportFormat): Promise<Uint8A
 /** Saves to `path`, or to an auto-named file in `dir` (default folder when empty). */
 export async function saveCanvas(
   canvas: HTMLCanvasElement,
-  opts: { path?: string; dir?: string; template?: string; format: ExportFormat; compress?: boolean },
+  opts: { path?: string; dir?: string; template?: string; format: ExportFormat; quality?: number; compress?: boolean },
 ): Promise<string> {
-  const bytes = await encode(canvas, opts.format);
-  return invoke<string>("save_bytes", bytes, {
-    headers: {
-      path: encodeURIComponent(opts.path ?? ""),
-      dir: encodeURIComponent(opts.dir ?? ""),
-      template: encodeURIComponent(opts.template ?? ""),
-      ext: opts.format === "png" ? "png" : "jpg",
-      compress: opts.compress ? "1" : "0",
-    },
-  });
+  const quality = clampQuality(opts.quality ?? DEFAULT_QUALITY);
+  const headers: Record<string, string> = {
+    path: encodeURIComponent(opts.path ?? ""),
+    dir: encodeURIComponent(opts.dir ?? ""),
+    template: encodeURIComponent(opts.template ?? ""),
+    ext: extFor(opts.format),
+    compress: opts.compress ? "1" : "0",
+  };
+  let bytes = await encode(canvas, opts.format, quality);
+  if (!bytes) {
+    if (opts.format !== "webp") throw new Error(`Could not encode ${opts.format.toUpperCase()}`);
+    // No WebP encoder in this webview: hand the pixels to Rust (libwebp) with the same quality.
+    bytes = new Uint8Array(canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.buffer);
+    Object.assign(headers, { encode: "webp", width: String(canvas.width), height: String(canvas.height), quality: String(quality) });
+  }
+  return invoke<string>("save_bytes", bytes, { headers });
 }
