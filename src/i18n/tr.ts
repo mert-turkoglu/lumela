@@ -21,6 +21,8 @@ export const tr: Dict = {
     saveAs: "Farklı kaydet",
     drag: "Sürükle",
     dragHint: "Basılı tutup başka bir uygulamaya sürükleyin",
+    zoomHint: "Yakınlaştırma: Ctrl+kaydırma, Ctrl++ / Ctrl+−. Sığdırmak için Ctrl+0 veya tıklayın. Kaydırmak için Space+sürükle veya orta tuş.",
+    zoomLabel: (pct: string) => `Yakınlaştırma ${pct}, sığdırmak için tıklayın`,
   },
   tools: {
     select: "Seç",

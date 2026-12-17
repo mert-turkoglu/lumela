@@ -331,6 +331,187 @@ await page.waitForTimeout(400);
 check("custom watermark is drawn when enabled", (await bottomRight()) !== plain);
 await shot("10-watermark");
 
+// Zoom and pan: drawing, selecting, text selection and the auto redact check work at any zoom.
+const zm = await browser.newPage({ viewport: { width: 1500, height: 950 }, locale: "en-US" });
+const zmLogs = [];
+zm.on("pageerror", (e) => errors.push(String(e)));
+zm.on("console", (m) => zmLogs.push(m.text()));
+await zm.addInitScript(() => {
+  localStorage.setItem("scs.settings.v1", JSON.stringify({
+    state: { beautify: { autoBalance: false, autoBackground: false, padding: 10, inset: 0, ratio: "auto" } }, version: 0,
+  }));
+});
+await zm.goto(url);
+await zm.waitForSelector(".annotation-layer canvas", { timeout: 15000 });
+await zm.waitForTimeout(300);
+const zframes = () => zm.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const zbox = () => zm.locator(".annotation-layer").boundingBox();
+const zscale = async () => (await zbox()).width / LW;
+const zat = async (x, y) => { const b = await zbox(); return { x: b.x + ((PAD + x) / LW) * b.width, y: b.y + ((PAD + y) / LH) * b.height }; };
+const zimg = async (sx, sy) => { const b = await zbox(); return { x: ((sx - b.x) / b.width) * LW - PAD, y: ((sy - b.y) / b.height) * LH - PAD }; };
+const scroller = zm.locator(".stage-scroll");
+const viewCentre = async () => { const r = await scroller.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+const scrollPos = () => zm.evaluate(() => { const e = document.querySelector(".stage-scroll"); return { l: e.scrollLeft, t: e.scrollTop }; });
+/** Scrolls so the image point (x, y) is at the centre of the viewport. */
+const centreOn = async (x, y) => {
+  const p = await zat(x, y), c = await viewCentre();
+  await zm.evaluate(({ dx, dy }) => { const e = document.querySelector(".stage-scroll"); e.scrollLeft += dx; e.scrollTop += dy; }, { dx: p.x - c.x, dy: p.y - c.y });
+  await zframes();
+};
+const zlabel = () => zm.locator("button.zoom-level").textContent();
+const zTool = async (key, tool) => {
+  await zm.keyboard.press(key);
+  await zm.waitForFunction((t) => window.__scs?.tool === t, tool, { timeout: 5000 });
+  await zframes();
+};
+const zdrag = async (a, b) => {
+  await zm.mouse.move(a.x, a.y);
+  await zm.mouse.down();
+  await zm.mouse.move(b.x, b.y, { steps: 8 });
+  await zm.mouse.up();
+  await zframes();
+};
+const zanns = () => zm.evaluate(() => window.__scs.annotations);
+const exportBytes = async () => {
+  await zm.evaluate(() => { window.__lastExport = null; });
+  await zm.keyboard.press("Control+s");
+  await zm.waitForFunction(() => window.__lastExport?.cmd === "save_bytes", null, { timeout: 5000 });
+  return zm.evaluate(async () => {
+    const raw = window.__lastExport.bytes;
+    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(Object.values(raw));
+    const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    const g = c.getContext("2d");
+    g.drawImage(bmp, 0, 0);
+    const d = g.getImageData(0, 0, bmp.width, bmp.height).data;
+    let h = 0;
+    for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) >>> 0;
+    return { size: `${bmp.width}×${bmp.height}`, hash: h };
+  });
+};
+
+const fitScale = await zscale();
+check("the editor starts fitted, at most 100%", fitScale <= 1 && (await zlabel()) === `${Math.round(fitScale * 100)}%`, `${await zlabel()} (${fitScale.toFixed(3)})`);
+check("nothing scrolls while fitted", await zm.evaluate(() => { const e = document.querySelector(".stage-scroll"); return e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight; }));
+// A rectangle drawn at fit, to compare with one drawn at 200%.
+const want = { x: 100, y: 470, w: 200, h: 70 };
+await zTool("Digit4", "shape");
+await zdrag(await zat(want.x, want.y), await zat(want.x + want.w, want.y + want.h));
+const atFit = (await zanns()).at(-1);
+const exportFit = await exportBytes();
+
+// Ctrl+= up to 200%, keeping the centre in place.
+const centreBefore = await zimg(...Object.values(await viewCentre()));
+for (let i = 0; i < 8 && (await zlabel()) !== "200%"; i++) { await zm.keyboard.press("Control+Equal"); await zframes(); }
+check("Ctrl+= zooms in step by step to 200%", (await zlabel()) === "200%" && Math.abs((await zscale()) - 2) < 0.01, `${await zlabel()} ${(await zscale()).toFixed(3)}`);
+const centreAfter = await zimg(...Object.values(await viewCentre()));
+check("keyboard zoom keeps the centre in place", Math.hypot(centreAfter.x - centreBefore.x, centreAfter.y - centreBefore.y) < 2,
+  `(${centreBefore.x.toFixed(1)},${centreBefore.y.toFixed(1)}) → (${centreAfter.x.toFixed(1)},${centreAfter.y.toFixed(1)})`);
+check("a zoomed preview scrolls", await zm.evaluate(() => { const e = document.querySelector(".stage-scroll"); return e.classList.contains("zoomed") && e.scrollWidth > e.clientWidth; }));
+
+// The same rectangle drawn at 200% lands on the same image pixels.
+await zTool("Digit4", "shape");
+await centreOn(want.x + want.w / 2, want.y + want.h / 2);
+await zdrag(await zat(want.x, want.y), await zat(want.x + want.w, want.y + want.h));
+const at200 = (await zanns()).at(-1);
+const near = (a, b, tol) => ["x", "y", "w", "h"].every((k) => Math.abs(a[k] - b[k]) <= tol);
+check("a shape drawn at 200% lands where it was meant to", near(at200, want, 0.75), JSON.stringify(["x", "y", "w", "h"].map((k) => +at200[k].toFixed(2))));
+check("…on the same image pixels as one drawn at fit", near(at200, atFit, 1 / fitScale + 0.75), `fit ${JSON.stringify(["x", "y", "w", "h"].map((k) => +atFit[k].toFixed(2)))}`);
+await zm.keyboard.press("Control+z");
+await zframes();
+
+// Selecting at 200%: click on the rectangle's top edge.
+await zTool("KeyV", "select");
+const edge = await zat(want.x + want.w / 2, atFit.y);
+await zm.mouse.click(edge.x, edge.y);
+check("clicking selects at 200%", await zm.waitForFunction((id) => window.__scs.selected[0] === id, atFit.id, { timeout: 5000 }).then(() => true, () => false));
+await zm.keyboard.press("Escape");
+
+// Export is unaffected by the zoom.
+const export200 = await exportBytes();
+check("export is the same at 200% as at fit", export200.size === "1440×960" && export200.hash === exportFit.hash, `${export200.size} ${export200.hash} vs ${exportFit.hash}`);
+await zm.screenshot({ path: join(out, "16a-zoom-200.png") });
+
+// Ctrl+wheel zooms at the cursor and keeps the point under it.
+await centreOn(640, 300);
+const cursor = await zat(640, 300);
+await zm.mouse.move(cursor.x, cursor.y);
+const scaleBeforeWheel = await zscale();
+await zm.keyboard.down("Control");
+await zm.mouse.wheel(0, -150);
+await zm.keyboard.up("Control");
+await zframes();
+await zm.waitForTimeout(100);
+const underCursor = await zimg(cursor.x, cursor.y);
+check("Ctrl+wheel zooms in", (await zscale()) > scaleBeforeWheel + 0.1, `${scaleBeforeWheel.toFixed(2)} → ${(await zscale()).toFixed(2)}`);
+check("Ctrl+wheel keeps the point under the cursor", Math.hypot(underCursor.x - 640, underCursor.y - 300) < 1.5, `(${underCursor.x.toFixed(2)},${underCursor.y.toFixed(2)})`);
+
+// Pan with Space+drag and with the middle button; neither draws with the active tool.
+await zTool("Digit4", "shape");
+const count0 = (await zanns()).length;
+let s0 = await scrollPos();
+const vmid = await viewCentre();
+await zm.keyboard.down("Space");
+await zframes();
+check("holding Space shows the pan cursor", await zm.evaluate(() => document.querySelector(".stage-scroll").classList.contains("space-pan")));
+await zdrag(vmid, { x: vmid.x - 150, y: vmid.y - 100 });
+await zm.keyboard.up("Space");
+let s1 = await scrollPos();
+check("Space+drag pans", Math.abs(s1.l - s0.l - 150) <= 2 && Math.abs(s1.t - s0.t - 100) <= 2, `${s1.l - s0.l}, ${s1.t - s0.t}`);
+s0 = s1;
+await zm.mouse.move(vmid.x, vmid.y);
+await zm.mouse.down({ button: "middle" });
+await zm.mouse.move(vmid.x + 80, vmid.y + 60, { steps: 6 });
+await zm.mouse.up({ button: "middle" });
+await zframes();
+s1 = await scrollPos();
+check("middle-button drag pans", Math.abs(s0.l - s1.l - 80) <= 2 && Math.abs(s0.t - s1.t - 60) <= 2, `${s0.l - s1.l}, ${s0.t - s1.t}`);
+check("panning draws nothing", (await zanns()).length === count0);
+
+// Text selection at zoom picks the words under the drag.
+await zTool("KeyT", "ocr");
+await zm.waitForSelector(".ocr-word");
+await centreOn(250, 300);
+await zdrag(await zat(100, 300), await zat(330, 320));
+await zm.locator("button", { hasText: "Copy selected" }).click();
+await zm.waitForTimeout(200);
+check("text selection works when zoomed", zmLogs.some((l) => l.includes("[mock] copy_text") && l.includes("Server IP: 192.168.10.24")), zmLogs.filter((l) => l.includes("copy_text")).join(" | "));
+await zm.keyboard.press("Escape");
+
+// The auto redact check draws its areas over the right text when zoomed.
+await centreOn(300, 180);
+await zm.locator("button", { hasText: "Auto redact" }).click();
+await zm.waitForSelector(".review-region", { timeout: 5000 });
+const regionBox = await zm.locator(".review-region").first().boundingBox();
+const emailAt = await zat(176 - 2.56, 172 - 2.56);
+check("the auto redact check lines up when zoomed", Math.abs(regionBox.x - emailAt.x) < 2 && Math.abs(regionBox.y - emailAt.y) < 2 && Math.abs(regionBox.width - (200 + 5.12) * (await zscale())) < 3,
+  `${regionBox.x.toFixed(1)},${regionBox.y.toFixed(1)} vs ${emailAt.x.toFixed(1)},${emailAt.y.toFixed(1)}`);
+await zm.keyboard.press("Escape");
+
+// Zoom stops where the canvas would get too big; Ctrl+0 and the label go back to fit; Ctrl+- goes below fit.
+for (let i = 0; i < 20; i++) await zm.keyboard.press("Control+Equal");
+await zframes();
+const maxCanvas = await zm.evaluate(() => { const c = document.querySelector(".preview"); return Math.max(c.width, c.height) * 1; });
+check("zoom stops at the canvas limit", (await zlabel()) === "800%" && maxCanvas <= 16384, `${await zlabel()} canvas ${maxCanvas}px`);
+await zm.keyboard.press("Control+0");
+await zframes();
+check("Ctrl+0 fits the window again", Math.abs((await zscale()) - fitScale) < 1e-3 && !(await zm.evaluate(() => document.querySelector(".stage-scroll").classList.contains("zoomed"))));
+await zm.keyboard.press("Control+Minus");
+await zframes();
+check("Ctrl+- zooms out below fit", (await zscale()) < fitScale - 0.01 && (await zlabel()) === "75%", await zlabel());
+await zm.locator("button.zoom-level").click();
+await zframes();
+check("clicking the zoom label fits again", Math.abs((await zscale()) - fitScale) < 1e-3);
+await zm.keyboard.press("Control+Equal");
+await zm.keyboard.press("Control+Equal");
+await zframes();
+await zm.locator("button", { hasText: "History" }).first().click();
+await zm.locator(".history-item").first().click();
+await zm.waitForFunction(() => window.__scs.annotations.some((a) => a.id === "h1"), null, { timeout: 5000 });
+await zframes();
+check("opening another image fits it again", Math.abs((await zscale()) - fitScale) < 1e-3, (await zscale()).toFixed(3));
+await zm.close();
+
 // macOS permission dialog: shown when access is denied, Reset clears the grant and
 // then opens System Settings.
 const pp = await browser.newPage({ viewport: { width: 1200, height: 800 }, locale: "en-US" });
