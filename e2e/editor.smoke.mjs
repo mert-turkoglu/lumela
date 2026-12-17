@@ -400,30 +400,30 @@ const arrowId = await lastId();
 await rTool("KeyV", "select");
 
 check("a selected rectangle shows 8 resize handles", (await selectAt(100, 500, rectId)) && Object.keys(await anchors()).length === 8, JSON.stringify(Object.keys(await anchors())));
-let r = await annById(rectId);
+let ra = await annById(rectId);
 const resized = await dragAnchor("bottom-right", 60, 40);
-r = await annById(rectId);
-check("dragging the corner resizes the rectangle", resized && Math.abs(r.w - 260) < 4 && Math.abs(r.h - 140) < 4 && Math.abs(r.x - 100) < 2, `${r.x.toFixed(1)},${r.y.toFixed(1)} ${r.w.toFixed(1)}×${r.h.toFixed(1)}`);
+ra = await annById(rectId);
+check("dragging the corner resizes the rectangle", resized && Math.abs(ra.w - 260) < 4 && Math.abs(ra.h - 140) < 4 && Math.abs(ra.x - 100) < 2, `${ra.x.toFixed(1)},${ra.y.toFixed(1)} ${ra.w.toFixed(1)}×${ra.h.toFixed(1)}`);
 // The handles survive the re-render after a resize, so a second resize works too.
 check("handles are still there after a resize", Object.keys(await anchors()).length === 8);
 const second = await dragAnchor("middle-left", -50, 0);
-r = await annById(rectId);
-check("a second resize from the left edge", second && Math.abs(r.x - 50) < 4 && Math.abs(r.w - 310) < 5, `${r.x.toFixed(1)} ${r.w.toFixed(1)}`);
+ra = await annById(rectId);
+check("a second resize from the left edge", second && Math.abs(ra.x - 50) < 4 && Math.abs(ra.w - 310) < 5, `${ra.x.toFixed(1)} ${ra.w.toFixed(1)}`);
 await rz.keyboard.press("Control+z");
 await rframes();
-r = await annById(rectId);
-check("undo takes back one resize", Math.abs(r.w - 260) < 4, r.w.toFixed(1));
+ra = await annById(rectId);
+check("undo takes back one resize", Math.abs(ra.w - 260) < 4, ra.w.toFixed(1));
 
 check("a selected redaction shows resize handles", (await selectAt(800, 485, redId)) && Object.keys(await anchors()).length === 8);
 const taller = await dragAnchor("bottom-center", 0, 30);
-r = await annById(redId);
-check("dragging the bottom edge makes the redaction taller", taller && Math.abs(r.h - 100) < 4 && Math.abs(r.w - 200) < 2, `${r.w.toFixed(1)}×${r.h.toFixed(1)}`);
+ra = await annById(redId);
+check("dragging the bottom edge makes the redaction taller", taller && Math.abs(ra.h - 100) < 4 && Math.abs(ra.w - 200) < 2, `${ra.w.toFixed(1)}×${ra.h.toFixed(1)}`);
 
 check("a selected step marker shows 4 corner handles", (await selectAt(1100, 600, stepId)) && Object.keys(await anchors()).length === 4, JSON.stringify(Object.keys(await anchors())));
 const stepBefore = await annById(stepId);
 await dragAnchor("bottom-right", 20, 20);
-r = await annById(stepId);
-check("dragging a corner makes the step marker bigger", r.size > stepBefore.size + 5, `${stepBefore.size.toFixed(1)} → ${r.size.toFixed(1)}`);
+ra = await annById(stepId);
+check("dragging a corner makes the step marker bigger", ra.size > stepBefore.size + 5, `${stepBefore.size.toFixed(1)} → ${ra.size.toFixed(1)}`);
 
 check("arrows have end handles instead of a resize box", (await selectAt(575, 685, arrowId)) && Object.keys(await anchors()).length === 0);
 await rz.screenshot({ path: join(out, "14-resize-handles.png") });
