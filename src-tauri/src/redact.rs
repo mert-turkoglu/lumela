@@ -1080,9 +1080,13 @@ mod tests {
         for (name, engine, upscale, lang) in &engines {
             for case in &cases {
                 let img = image::open(format!("{dir}/{}", case.file)).unwrap().to_rgba8();
-                let ocr = recognize_with(engine.as_ref(), &img, Some(lang), *upscale)
+                let mut ocr = recognize_with(engine.as_ref(), &img, Some(lang), *upscale)
                     .or_else(|_| recognize_with(engine.as_ref(), &img, None, *upscale))
                     .unwrap();
+                // As the app runs it: the platform's engine gets the second pass for long runs.
+                if *name == platform && crate::ocr::READ_MISSED_RUNS {
+                    crate::ocr::read_missed(engine.as_ref(), &img, Some(lang), &mut ocr).unwrap();
+                }
                 let hits = detect(&ocr, phone_cats());
                 let mut misses = Vec::new();
                 for decoy in &case.decoys {
