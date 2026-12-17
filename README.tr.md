@@ -67,7 +67,7 @@ Lumela yeni sürümleri arka planda kontrol eder ve tek tıkla güncelleme sunar
 | **Metin kopyalama** | Cihaz üzerinde metin tanıma: görüntüdeki kelimeleri seçip kopyalayın. |
 | **Dışa aktarma** | Kopyala, kaydet, PNG/JPEG olarak farklı kaydet veya doğrudan başka bir uygulamaya sürükle. Kayıpsız PNG sıkıştırma. İsteğe bağlı filigran. |
 | **Düzen** | Hazır ayarlar, düzenlemeleriyle birlikte geçmiş ekran görüntüleri ve ayarlanabilir kısayollar. |
-| **Arayüz dili** | İngilizce ve Türkçe. [Kendi dilinizi ekleyin!](CONTRIBUTING.md#translations) |
+| **Arayüz dili** | İngilizce, Türkçe ve Almanca. [Kendi dilinizi ekleyin!](CONTRIBUTING.md#translations) |
 
 Klavye kısayolları, kaynaktan derleme ve katkıda bulunma için [İngilizce README](README.md)'ye bakın.
 

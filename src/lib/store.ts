@@ -22,7 +22,7 @@ export interface AppPrefs {
   compressPng: boolean;
   watermark: WatermarkPrefs;
   /** UI language; "auto" follows the system. */
-  language: "auto" | "en" | "tr";
+  language: "auto" | "en" | "tr" | "de";
 }
 
 export type WatermarkPosition = "bottom-right" | "bottom-center" | "bottom-left";

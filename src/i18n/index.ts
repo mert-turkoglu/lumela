@@ -1,12 +1,13 @@
 import { useStore } from "../lib/store";
 import { Dict, en } from "./en";
 import { tr } from "./tr";
+import { de } from "./de";
 
-export type Lang = "en" | "tr";
+export type Lang = "en" | "tr" | "de";
 export type LangPref = "auto" | Lang;
 
-const DICTS: Record<Lang, Dict> = { en, tr };
-export const LANGUAGES: [Lang, string][] = [["en", "English"], ["tr", "Türkçe"]];
+export const DICTS: Record<Lang, Dict> = { en, tr, de };
+export const LANGUAGES: [Lang, string][] = [["en", "English"], ["tr", "Türkçe"], ["de", "Deutsch"]];
 
 /** System language if we have it, otherwise English. */
 export function detectLang(locales: readonly string[] = typeof navigator !== "undefined" ? navigator.languages : []): Lang {
