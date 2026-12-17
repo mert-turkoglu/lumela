@@ -161,27 +161,33 @@ pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Opt
                 let read = engine.recognize(&prepare_piece(padded, bg, th), language)?;
                 Ok(read.lines.iter().flat_map(|ln| ln.text.chars()).filter(|c| !c.is_whitespace()).collect())
             };
-            let mut text = String::new();
+            // What each stretch of the run reads as: None where the engine gives nothing.
+            let mut parts: Vec<(u32, u32, Option<String>)> = Vec::new();
             for pair in edges.windows(2) {
-                let mut part = read_piece(pair[0], pair[1])?;
+                let part = read_piece(pair[0], pair[1])?;
+                if !part.is_empty() {
+                    parts.push((pair[0], pair[1], Some(part)));
+                    continue;
+                }
                 // The engine skips some pieces too; try the two halves, cut between glyphs.
-                if part.is_empty() && budget >= 2 && pair[1] - pair[0] > th as u32 * 2 {
+                if budget >= 2 && pair[1] - pair[0] > th as u32 * 2 {
                     budget -= 2;
                     let mid = cut_points(&cols, (pair[0], pair[1]), (pair[1] - pair[0]) * 2 / 3)[0];
-                    let (a, b) = (read_piece(pair[0], mid)?, read_piece(mid, pair[1])?);
-                    if !a.is_empty() && !b.is_empty() {
-                        part = a + &b;
+                    for (a, b) in [(pair[0], mid), (mid, pair[1])] {
+                        let half = read_piece(a, b)?;
+                        parts.push((a, b, (!half.is_empty()).then_some(half)));
                     }
+                } else {
+                    parts.push((pair[0], pair[1], None));
                 }
-                if part.is_empty() {
-                    // A piece read as nothing would leave a hole in the middle of the word.
-                    text.clear();
-                    break;
-                }
-                text.push_str(&part);
             }
-            if !text.is_empty() {
-                words.push(Word { text, x: l, y: band.0 as f32, w: r - l, h: th });
+            // Stretches read in a row form one word. A stretch read as nothing splits the word
+            // there: on Windows that is typically the KEY= part of KEY=value, while the value,
+            // the secret, reads fine (#30).
+            for group in parts.split(|p| p.2.is_none()).filter(|g| !g.is_empty()) {
+                let (gl, gr) = (group[0].0 as f32, group[group.len() - 1].1 as f32);
+                let text: String = group.iter().filter_map(|p| p.2.as_deref()).collect();
+                words.push(Word { text, x: gl, y: band.0 as f32, w: gr - gl, h: th });
             }
         }
         if !words.is_empty() {
@@ -309,15 +315,46 @@ mod tests {
 
     #[test]
     fn short_words_and_unreadable_pieces_are_left_alone() {
-        // Short skipped words are not worth a call; a piece that reads as nothing drops the word
-        // rather than leaving a hole in it.
+        // Short skipped words are not worth a call; pieces that read as nothing add nothing.
         let img = render(&[("abc", 10), ("x".repeat(36).as_str(), 40)], 400, 70, 20, 240);
         let engine = Picky { limit: 0, seen: Default::default() };
         let mut found = OcrResult::default();
         read_missed(&engine, &img, None, &mut found).unwrap();
         assert!(found.lines.is_empty());
-        // Only the long run was tried: its first piece, then that piece's two halves, then stop.
-        assert_eq!(engine.seen.lock().unwrap().len(), 3);
+        // Only the long run was tried: each of its 3 pieces, and each one's two halves.
+        assert_eq!(engine.seen.lock().unwrap().len(), 9);
+    }
+
+    /// Reads like Picky but returns nothing for the first piece and for its first half: like
+    /// Windows with the HF_TOKEN= of HF_TOKEN=hf_… (#30). Calls go piece 1, its halves, piece 2…
+    struct Blind(Picky);
+    impl OcrEngine for Blind {
+        fn recognize(&self, img: &RgbaImage, l: Option<&str>) -> Result<OcrResult, String> {
+            if self.0.seen.lock().unwrap().len() < 2 {
+                self.0.seen.lock().unwrap().push(img.width());
+                return Ok(OcrResult::default());
+            }
+            self.0.recognize(img, l)
+        }
+        fn languages(&self) -> Result<Vec<OcrLanguage>, String> {
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn a_name_the_engine_cannot_read_leaves_the_value() {
+        // Piece 1 reads as nothing, and so does its first half; the rest reads.
+        let img = render(&[("x".repeat(36).as_str(), 10)], 400, 40, 20, 240);
+        let engine = Blind(Picky { limit: 100, seen: Default::default() });
+        let mut found = OcrResult::default();
+        read_missed(&engine, &img, None, &mut found).unwrap();
+        assert_eq!(found.lines.len(), 1);
+        let line = &found.lines[0];
+        assert_eq!(line.words.len(), 1, "{line:?}");
+        let w = &line.words[0];
+        // The word starts where the readable half starts and runs to the end of the run.
+        assert!(w.x > 10.0 && w.x < 10.0 + 108.0 && w.x + w.w == 331.0, "{w:?}");
+        assert!(w.text.len() < 36 && w.text.len() > 24 && w.text.chars().all(|c| c == 'x'), "{w:?}");
     }
 
     #[test]
@@ -406,7 +443,7 @@ mod fixture {
                 let mid = cut_points(&c, (p[0], p[1]), (p[1] - p[0]) * 2 / 3)[0];
                 report.push(format!("  halves {} | {}", read(p[0], mid), read(mid, p[1])));
             }
-            for key in ["ant", "hf_Tq8", "npm_Vb3"] {
+            for key in ["ant", "hf_Tq8Lm2Xv9Kd4Wp7Rb3Nc6Hz5Jf", "npm_Vb3"] {
                 assert!(lines.iter().any(|l| l.contains(key)), "{key} not read; read {lines:?}; HF pieces:\n{}", report.join("\n"));
             }
         }
