@@ -331,6 +331,104 @@ await page.waitForTimeout(400);
 check("custom watermark is drawn when enabled", (await bottomRight()) !== plain);
 await shot("10-watermark");
 
+// Resize handles: every kind but arrows gets the transformer, and dragging an anchor resizes it.
+const rz = await browser.newPage({ viewport: { width: 1500, height: 950 }, locale: "en-US" });
+rz.on("pageerror", (e) => errors.push(String(e)));
+await rz.addInitScript(() => {
+  localStorage.setItem("scs.settings.v1", JSON.stringify({
+    state: { beautify: { autoBalance: false, autoBackground: false, padding: 10, inset: 0, ratio: "auto" } }, version: 0,
+  }));
+});
+await rz.goto(url);
+await rz.waitForSelector(".annotation-layer canvas", { timeout: 15000 });
+await rz.waitForTimeout(300);
+const rbox = await rz.locator(".annotation-layer").boundingBox();
+const rfit = rbox.width / LW;
+const rat = (x, y) => ({ x: rbox.x + ((PAD + x) / LW) * rbox.width, y: rbox.y + ((PAD + y) / LH) * rbox.height });
+const rframes = () => rz.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const rTool = async (key, tool) => {
+  await rz.keyboard.press(key);
+  await rz.waitForFunction((t) => window.__scs?.tool === t, tool, { timeout: 5000 });
+  await rframes();
+};
+const rdrag = async (a, b) => {
+  await rz.mouse.move(a.x, a.y);
+  await rz.mouse.down();
+  await rz.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+  await rz.mouse.move(b.x, b.y, { steps: 4 });
+  await rz.mouse.up();
+  await rframes();
+};
+const annById = (id) => rz.evaluate((id) => window.__scs.annotations.find((a) => a.id === id), id);
+/** Visible anchors of the transformer, by name, in page coordinates. */
+const anchors = () => rz.evaluate(() => {
+  const out = {};
+  const tr = window.__scsStage.findOne("Transformer");
+  if (!tr || tr.nodes().length === 0) return out;
+  for (const a of tr.find("._anchor")) if (a.isVisible()) out[a.name().split(" ")[0]] = a.getAbsolutePosition();
+  return out;
+}).then((m) => Object.fromEntries(Object.entries(m).map(([k, p]) => [k, { x: rbox.x + p.x, y: rbox.y + p.y }])));
+const selectAt = async (x, y, id) => {
+  const p = rat(x, y);
+  await rz.mouse.click(p.x, p.y);
+  return rz.waitForFunction((id) => window.__scs.selected.length === 1 && window.__scs.selected[0] === id, id, { timeout: 5000 }).then(() => true, () => false);
+};
+const lastId = () => rz.evaluate(() => window.__scs.annotations.at(-1).id);
+/** Drags the named anchor by (dx, dy) image pixels; false when there is no such handle. */
+const dragAnchor = async (name, dx, dy) => {
+  const p = (await anchors())[name];
+  if (!p) return false;
+  await rdrag(p, { x: p.x + dx * rfit, y: p.y + dy * rfit });
+  return true;
+};
+
+// Draw one of each.
+await rTool("Digit4", "shape");
+await rdrag(rat(100, 450), rat(300, 550));
+const rectId = await lastId();
+await rTool("Digit3", "redact");
+await rdrag(rat(700, 450), rat(900, 520));
+const redId = await lastId();
+await rTool("Digit5", "step");
+const sp5 = rat(1100, 600);
+await rz.mouse.click(sp5.x, sp5.y);
+await rframes();
+const stepId = await lastId();
+await rTool("Digit1", "arrow");
+await rdrag(rat(500, 650), rat(650, 720));
+const arrowId = await lastId();
+await rTool("KeyV", "select");
+
+check("a selected rectangle shows 8 resize handles", (await selectAt(100, 500, rectId)) && Object.keys(await anchors()).length === 8, JSON.stringify(Object.keys(await anchors())));
+let ra = await annById(rectId);
+const resized = await dragAnchor("bottom-right", 60, 40);
+ra = await annById(rectId);
+check("dragging the corner resizes the rectangle", resized && Math.abs(ra.w - 260) < 4 && Math.abs(ra.h - 140) < 4 && Math.abs(ra.x - 100) < 2, `${ra.x.toFixed(1)},${ra.y.toFixed(1)} ${ra.w.toFixed(1)}×${ra.h.toFixed(1)}`);
+// The handles survive the re-render after a resize, so a second resize works too.
+check("handles are still there after a resize", Object.keys(await anchors()).length === 8);
+const second = await dragAnchor("middle-left", -50, 0);
+ra = await annById(rectId);
+check("a second resize from the left edge", second && Math.abs(ra.x - 50) < 4 && Math.abs(ra.w - 310) < 5, `${ra.x.toFixed(1)} ${ra.w.toFixed(1)}`);
+await rz.keyboard.press("Control+z");
+await rframes();
+ra = await annById(rectId);
+check("undo takes back one resize", Math.abs(ra.w - 260) < 4, ra.w.toFixed(1));
+
+check("a selected redaction shows resize handles", (await selectAt(800, 485, redId)) && Object.keys(await anchors()).length === 8);
+const taller = await dragAnchor("bottom-center", 0, 30);
+ra = await annById(redId);
+check("dragging the bottom edge makes the redaction taller", taller && Math.abs(ra.h - 100) < 4 && Math.abs(ra.w - 200) < 2, `${ra.w.toFixed(1)}×${ra.h.toFixed(1)}`);
+
+check("a selected step marker shows 4 corner handles", (await selectAt(1100, 600, stepId)) && Object.keys(await anchors()).length === 4, JSON.stringify(Object.keys(await anchors())));
+const stepBefore = await annById(stepId);
+await dragAnchor("bottom-right", 20, 20);
+ra = await annById(stepId);
+check("dragging a corner makes the step marker bigger", ra.size > stepBefore.size + 5, `${stepBefore.size.toFixed(1)} → ${ra.size.toFixed(1)}`);
+
+check("arrows have end handles instead of a resize box", (await selectAt(575, 685, arrowId)) && Object.keys(await anchors()).length === 0);
+await rz.screenshot({ path: join(out, "14-resize-handles.png") });
+await rz.close();
+
 // macOS permission dialog: shown when access is denied, Reset clears the grant and
 // then opens System Settings.
 const pp = await browser.newPage({ viewport: { width: 1200, height: 800 }, locale: "en-US" });
