@@ -20,6 +20,8 @@ export const en = {
     saveAs: "Save as",
     drag: "Drag",
     dragHint: "Press and drag into another app",
+    zoomHint: "Zoom: Ctrl+scroll, Ctrl++ / Ctrl+−. Ctrl+0 or click to fit. Space+drag or middle button to pan.",
+    zoomLabel: (pct: string) => `Zoom ${pct}, click to fit`,
   },
   tools: {
     select: "Select",
