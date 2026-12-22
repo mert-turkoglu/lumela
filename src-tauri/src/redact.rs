@@ -155,6 +155,40 @@ pub fn luhn(digits: &str) -> bool {
     !digits.is_empty() && sum % 10 == 0
 }
 
+type CardPrefix = (u32, u32, &'static [(usize, usize)]);
+
+/// Prefixes (IIN) of the card networks and the lengths each issues: `(first, last, lengths)`, where
+/// `first..=last` are prefixes of the same digit count and `lengths` are `(min, max)` ranges. About one in
+/// ten random numbers passes Luhn, so a card number also needs a prefix and length some network uses, or
+/// order and tracking numbers get covered. A real card matters more than a spared box, so where sources
+/// differ the wider range is used. Maestro's 50 and 56 to 69 also take in Discover, UnionPay and the rest
+/// of that range. From Wikipedia's "Payment card number" (December 2026). Left out: UATP (a leading 1),
+/// Uzcard 8600, Humo 9860, Napas 9704 and China T-Union 31, which are rare in screenshots.
+const CARD_PREFIXES: &[CardPrefix] = &[
+    (4, 4, &[(13, 13), (16, 16), (19, 19)]), // Visa
+    (51, 55, &[(16, 16)]),                   // Mastercard
+    (2221, 2720, &[(16, 16)]),               // Mastercard, 2-series
+    (34, 34, &[(15, 15)]),                   // American Express
+    (37, 37, &[(15, 15)]),                   // American Express
+    (3528, 3589, &[(16, 19)]),               // JCB
+    (30, 30, &[(14, 19)]),                   // Diners Club
+    (36, 36, &[(14, 19)]),                   // Diners Club
+    (38, 39, &[(14, 19)]),                   // Diners Club
+    (50, 50, &[(12, 19)]),                   // Maestro
+    (56, 69, &[(12, 19)]),                   // Maestro, Discover, UnionPay, ...
+    (2200, 2205, &[(16, 19)]),               // Mir
+    (9792, 9792, &[(16, 16)]),               // Troy
+    (81, 82, &[(16, 16)]),                   // RuPay
+];
+
+/// Whether `digits` start with a prefix some card network issues, at a length that network uses.
+fn card_prefix_ok(digits: &str) -> bool {
+    CARD_PREFIXES.iter().any(|&(first, last, lengths)| {
+        let prefix = digits.get(..first.ilog10() as usize + 1).and_then(|p| p.parse::<u32>().ok());
+        prefix.is_some_and(|p| (first..=last).contains(&p)) && lengths.iter().any(|&(min, max)| (min..=max).contains(&digits.len()))
+    })
+}
+
 fn union(words: &[&Word]) -> (f32, f32, f32, f32) {
     let x0 = words.iter().map(|w| w.x).fold(f32::MAX, f32::min);
     let y0 = words.iter().map(|w| w.y).fold(f32::MAX, f32::min);
@@ -241,7 +275,7 @@ fn number_group(t: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// Card numbers are often split into groups ("4111 1111 1111 1111"): look for runs of
-/// digit-only words whose digits pass the Luhn check.
+/// digit-only words whose digits pass the Luhn check and start like a card network's numbers.
 fn card_hits(words: &[Word], used: &[bool]) -> Runs {
     grouped_runs(
         words,
@@ -252,7 +286,7 @@ fn card_hits(words: &[Word], used: &[bool]) -> Runs {
             let t = number_group(t);
             (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || c == '-')).then(|| t.replace('-', ""))
         },
-        |acc| (13..=19).contains(&acc.len()) && luhn(acc),
+        |acc| (13..=19).contains(&acc.len()) && luhn(acc) && card_prefix_ok(acc),
     )
 }
 
@@ -702,6 +736,57 @@ mod tests {
     }
 
     #[test]
+    fn cards_of_every_network_are_found() {
+        // Public test numbers, and made-up ones (Luhn completed) for the networks that have none.
+        for card in [
+            &["4242", "4242", "4242", "4242"][..],   // Visa
+            &["4222222222222"],                     // Visa, 13 digits
+            &["4111", "1111", "1111", "1111", "110"], // Visa, 19 digits
+            &["5555", "5555", "5555", "4444"],      // Mastercard
+            &["2223", "0031", "2200", "3222"],      // Mastercard, 2-series
+            &["3782", "822463", "10005"],           // American Express
+            &["3714", "496353", "98431"],           // American Express
+            &["6011", "1111", "1111", "1117"],      // Discover
+            &["3530", "1113", "3330", "0000"],      // JCB
+            &["3056", "9309", "0259", "04"],        // Diners Club, 30
+            &["3852", "0000", "0232", "37"],        // Diners Club, 38
+            &["6200", "0000", "0000", "0005"],      // UnionPay
+            &["6200", "0000", "0000", "0000", "000"], // UnionPay, 19 digits
+            &["6759", "6498", "2643", "3694"],      // Maestro
+            &["5018", "0000", "0000", "0009"],      // Maestro
+            &["2200", "0000", "0000", "0053"],      // Mir
+            &["9792", "0000", "0000", "0003"],      // Troy
+            &["8111", "1111", "1111", "1112"],      // RuPay
+        ] {
+            // One box over all the groups: a shorter run of the same words would leave the end uncovered.
+            let l = line(card);
+            let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+            assert!(hits.len() == 1 && hits[0].category == Category::CreditCard, "{card:?}: {hits:?}");
+            assert!(l.words.iter().all(|w| covers(&hits[0], w)), "{card:?} not covered to the end: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn luhn_valid_numbers_that_no_card_network_issues_are_not_cards() {
+        for words in [
+            // Prefixes no network uses: 0, 1, 7, 8 and 9 (RuPay has 81 and 82, Troy 9792).
+            &["1234", "5678", "9012", "3452"][..],
+            &["7234", "5678", "9012", "3459"],
+            &["8333", "4567", "8901", "2346"],
+            &["9000", "0000", "0000", "0001"],
+            &["0123", "4567", "8901", "2347"],
+            &["9123", "4567", "8901", "2345", "672"],
+            // A prefix a network uses, at a length it does not use.
+            &["4242", "4242", "4242", "424"],
+            &["4242", "4242", "4242", "42"],
+            &["3782", "8224", "6310", "0052"],
+            &["5555", "5555", "5555", "442"],
+        ] {
+            assert!(cats_found(words).is_empty(), "{words:?} is no card: {:?}", cats_found(words));
+        }
+    }
+
+    #[test]
     fn finds_each_category() {
         assert_eq!(cats_found(&["Email:", "jane.doe@example.com"]), vec![Category::Email]);
         assert_eq!(cats_found(&["Server", "IP:", "192.168.10.24"]), vec![Category::IpAddress]);
@@ -982,6 +1067,11 @@ mod tests {
         assert!(cats_found(&["Account", "settings"]).is_empty());
         assert!(cats_found(&["4111", "1111", "1111", "1112"]).is_empty());
         assert!(cats_found(&["Order", "AB12", "CDEF", "GHJK", "LMNP"]).is_empty());
+        // Luhn-valid by chance, but no card network issues numbers like these.
+        assert!(cats_found(&["Order", "3456", "7890", "1234", "56"]).is_empty());
+        assert!(cats_found(&["Order", "AB12", "3456", "7890", "1234", "56"]).is_empty());
+        assert!(cats_found(&["Tracking", "1000", "0000", "0000", "08"]).is_empty());
+        assert!(cats_found(&["Invoice", "7777", "7777", "7777", "73"]).is_empty());
         assert!(cats_found(&["ISO", "8601", "and", "UTF8", "text"]).is_empty());
     }
 
