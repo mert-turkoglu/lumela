@@ -377,7 +377,9 @@ await onLoad.close();
 
 // Settings window renders every tab
 const sp = await browser.newPage({ viewport: { width: 800, height: 640 }, locale: "en-US" });
+const spLogs = [];
 sp.on("pageerror", (e) => errors.push(String(e)));
+sp.on("console", (m) => spLogs.push(m.text()));
 await sp.goto(url + "?view=settings");
 for (const tab of ["General", "Shortcuts", "Export", "Watermark", "Text recognition"]) {
   await sp.locator("nav button", { hasText: tab }).click();
@@ -385,6 +387,49 @@ for (const tab of ["General", "Shortcuts", "Export", "Watermark", "Text recognit
   await sp.screenshot({ path: join(out, `9-settings-${tab}.png`) });
 }
 check("settings tabs render without errors", errors.length === 0, errors.join(" | "));
+
+// History size: 200 by default, a lower choice is sent to the backend, hidden while history is off.
+await sp.locator("nav button", { hasText: "General" }).click();
+const historySize = sp.locator("label.field", { hasText: "History size" }).locator("select");
+await historySize.waitFor({ timeout: 5000 });
+check("history keeps 200 screenshots by default", (await historySize.inputValue()) === "200", await historySize.inputValue());
+const sizeOptions = await historySize.locator("option").evaluateAll((os) => os.map((o) => o.value).join(","));
+check("history size offers 20, 50, 100, 200 and 500", sizeOptions === "20,50,100,200,500", sizeOptions);
+check("history size options read as a count", (await historySize.locator("option:checked").textContent()) === "Last 200 screenshots");
+await historySize.selectOption("50");
+await sp.waitForTimeout(100);
+const lastSettings = () => {
+  const l = spLogs.filter((x) => x.includes("[mock] set_app_settings")).at(-1);
+  return l ? JSON.parse(l.slice(l.indexOf("{"))) : null;
+};
+check("lowering the history size saves it", lastSettings()?.historyLimit === 50, JSON.stringify(lastSettings()));
+check("changing the size keeps the other settings", lastSettings()?.keepHistory === true && lastSettings()?.hideEditorWhileCapturing === true);
+const keepHistory = sp.locator("label.toggle", { hasText: "Keep screenshots in history" }).locator("input");
+await keepHistory.uncheck();
+check("history size is hidden while history is off", (await historySize.count()) === 0);
+await keepHistory.check();
+check("history size comes back with the chosen value", (await historySize.inputValue()) === "50");
+await historySize.selectOption("500");
+await sp.waitForTimeout(100);
+check("raising the history size saves it", lastSettings()?.historyLimit === 500);
+
+// Clear history asks first, in the app's own dialog; Esc and Cancel delete nothing.
+const clears = () => spLogs.filter((l) => l.includes("[mock] history_clear")).length;
+const confirmClear = sp.locator('[role="alertdialog"][aria-labelledby="clear-history-title"]');
+await sp.locator("button.clear-history").click();
+check("clear history asks for confirmation", await confirmClear.isVisible());
+check("the confirmation says it cannot be undone", (await confirmClear.textContent()).includes("cannot be undone"));
+await sp.keyboard.press("Escape");
+check("Esc closes the confirmation without clearing", (await confirmClear.count()) === 0 && clears() === 0);
+await sp.locator("button.clear-history").click();
+await confirmClear.getByRole("button", { name: "Cancel" }).click();
+check("Cancel closes the confirmation without clearing", (await confirmClear.count()) === 0 && clears() === 0);
+await sp.locator("button.clear-history").click();
+await sp.screenshot({ path: join(out, "9-settings-clear-history.png") });
+await confirmClear.getByRole("button", { name: "Clear history" }).click();
+await sp.waitForFunction(() => document.body.textContent.includes("screenshot(s) deleted"), null, { timeout: 5000 });
+check("confirming clears the history once", clears() === 1 && (await confirmClear.count()) === 0);
+check("clearing reports how many were deleted", (await sp.getByText("1 screenshot(s) deleted").count()) === 1);
 
 // Auto redaction settings: solid by default, the IBAN category, and the choice is saved.
 await sp.locator("nav button", { hasText: "Text recognition" }).click();

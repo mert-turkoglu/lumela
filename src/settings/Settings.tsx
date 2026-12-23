@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 import ShortcutSettings from "../editor/ShortcutSettings";
 import { LANGUAGES, useT } from "../i18n";
 import {
-  AppSettings, defaultSaveDir, getAppSettings, OcrLanguage, ocrLanguages, RedactCategories, setAppSettings,
+  AppSettings, defaultSaveDir, getAppSettings, historyClear, OcrLanguage, ocrLanguages, RedactCategories, setAppSettings,
 } from "../lib/ipc";
+import { historyLimitOptions } from "../lib/historyLimit";
 import type { RedactMode } from "../lib/annotations";
 import { AppPrefs, useStore } from "../lib/store";
 import { checkForUpdate, installUpdate } from "../lib/updates";
@@ -58,11 +59,65 @@ function General() {
             onChange={(hideEditorWhileCapturing) => update({ hideEditorWhileCapturing })}
           />
           <Toggle label={t.settings.keepHistory} checked={app.keepHistory} onChange={(keepHistory) => update({ keepHistory })} />
+          {app.keepHistory && (
+            <label className="field">
+              <span>{t.settings.historyLimit}</span>
+              <select value={app.historyLimit} onChange={(e) => update({ historyLimit: +e.target.value })}>
+                {historyLimitOptions(app.historyLimit).map((n) => <option key={n} value={n}>{t.settings.historyLimitOption(n)}</option>)}
+              </select>
+            </label>
+          )}
+          <ClearHistory onError={setError} />
         </>
       )}
       <Toggle label={t.settings.sound} checked={prefs.sounds} onChange={(sounds) => setPrefs({ sounds })} />
       {error && <p className="error">{error}</p>}
       <Updates />
+    </>
+  );
+}
+
+/** "Clear history" with a confirmation in the app's own dialog. */
+function ClearHistory({ onError }: { onError: (m: string) => void }) {
+  const t = useT();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<number | null>(null);
+  const clear = async () => {
+    setBusy(true);
+    try {
+      setDone(await historyClear());
+      setConfirming(false);
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!confirming) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setConfirming(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirming]);
+  return (
+    <>
+      <div className="row">
+        <button className="clear-history" onClick={() => { setDone(null); setConfirming(true); }}>{t.settings.clearHistory}</button>
+        {done !== null && <span className="dim">{t.settings.historyCleared(done)}</span>}
+      </div>
+      {confirming && (
+        <div className="drawer-backdrop center" onMouseDown={(e) => e.target === e.currentTarget && !busy && setConfirming(false)}>
+          <div className="dialog" role="alertdialog" aria-labelledby="clear-history-title" aria-describedby="clear-history-body">
+            <h2 id="clear-history-title">{t.settings.clearHistoryTitle}</h2>
+            <p id="clear-history-body">{t.settings.clearHistoryBody}</p>
+            <div className="row end">
+              <button onClick={() => setConfirming(false)} disabled={busy} autoFocus>{t.common.cancel}</button>
+              <button className="primary danger" onClick={clear} disabled={busy}>{t.settings.clearHistoryConfirm}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

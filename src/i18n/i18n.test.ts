@@ -33,5 +33,8 @@ describe("i18n", () => {
   it("interpolates", () => {
     expect(en.toast.redacted(3)).toBe("3 sensitive area(s) redacted");
     expect(tr.toast.saved("a.png")).toBe("Kaydedildi: a.png");
+    expect(en.settings.historyLimitOption(50)).toBe("Last 50 screenshots");
+    expect(tr.settings.historyLimitOption(50)).toBe("Son 50 ekran görüntüsü");
+    expect(en.settings.historyCleared(3)).toBe("3 screenshot(s) deleted");
   });
 });
