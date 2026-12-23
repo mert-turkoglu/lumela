@@ -64,6 +64,7 @@ Lumela yeni sürümleri arka planda kontrol eder ve tek tıkla güncelleme sunar
 | **Boyutlar** | Serbest, 1:1, 4:3, 3:2, 16:9, 9:16 ve X/Twitter, Instagram, LinkedIn, Facebook, YouTube hazır ayarları. |
 | **Not ekleme** | Oklar (düz, eğri, çift yönlü, çizgi), metin, dikdörtgen, elips, vurgulama, numaralı adımlar ve serbest kalem ya da fosforlu kalem. Taşıma, boyutlandırma, katman sırası ve geri al/yinele. |
 | **Gizleme** | Pikselleştirme, bulanıklaştırma veya düz kutular. **Otomatik gizleme** e-postaları, kredi kartı numaralarını, IBAN'ları, T.C. kimlik numaralarını, IP adreslerini ve API anahtarlarını tek tıkla bulur; açarsanız telefon numaralarını da. |
+| **Sabitleme** | Bir sonucu referans olarak diğer pencerelerin üstünde tutun: taşıyın, kaydırma tekerleğiyle boyutlandırın, saydamlaştırın, birden fazlasını açın. Linux'ta üstte kalmak pencere yöneticisine bağlıdır: X11'de çalışır, bazı Wayland ortamlarında çalışmayabilir. |
 | **Metin kopyalama** | Cihaz üzerinde metin tanıma: görüntüdeki kelimeleri seçip kopyalayın. |
 | **Dışa aktarma** | Kopyala, kaydet, PNG/JPEG olarak farklı kaydet veya doğrudan başka bir uygulamaya sürükle. Kayıpsız PNG sıkıştırma. İsteğe bağlı filigran. |
 | **Düzen** | Hazır ayarlar, düzenlemeleriyle birlikte geçmiş ekran görüntüleri ve ayarlanabilir kısayollar. |

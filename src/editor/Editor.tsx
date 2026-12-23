@@ -1,4 +1,4 @@
-import { AppWindow, ClipboardPaste, Copy, FolderOpen, GripVertical, History, Monitor, Save, SaveAll, Settings, SquareDashed } from "lucide-react";
+import { AppWindow, ClipboardPaste, Copy, FolderOpen, GripVertical, History, Monitor, Pin, Save, SaveAll, Settings, SquareDashed } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { anchoredScroll, clampZoom, maxZoomFor, stepZoom, wheelZoom, zoomPercent } from "../lib/zoom";
 import { listen } from "@tauri-apps/api/event";
@@ -14,7 +14,7 @@ import { effectiveCrop, parseSavedCrop, sameBox, shiftAnnotations } from "../lib
 import CropLayer from "./CropLayer";
 import {
   copyCanvas, copyText, currentInfo, currentPixels, detectSensitive, ImageInfo, loadClipboardImage, loadImageFile, ocrCurrent,
-  OcrResult, readImageFile, saveCanvas, startCapture,
+  OcrResult, pinCanvas, readImageFile, saveCanvas, startCapture,
 } from "../lib/ipc";
 import { selectedText, wordsInCrop } from "../lib/ocrText";
 import { applyReview, ReviewRegion, reviewRegions } from "../lib/redactReview";
@@ -499,6 +499,12 @@ export default function Editor() {
     if (prefs.closeAfterCopy) await getCurrentWindow().hide();
   });
 
+  /** Keeps the result on top of other windows as a reference. */
+  const pin = () => source && run(async () => {
+    await pinCanvas(renderFull());
+    notify(t.toast.pinned);
+  });
+
   // Holding Alt while saving skips PNG compression.
   const altDown = useRef(false);
   useEffect(() => {
@@ -550,7 +556,7 @@ export default function Editor() {
 
   // Keyboard shortcuts
   const actions = useRef({
-    copy: () => {}, quickSave, saveAs, openFile, paste, deleteSelection, order, chooseTool, hasImage: false, selectAll: () => {},
+    copy: () => {}, quickSave, saveAs, openFile, paste, pin: () => {}, deleteSelection, order, chooseTool, hasImage: false, selectAll: () => {},
     reviewing: false, applyReview: () => {}, cancelReview: () => {},
     cropping: false, applyCrop: () => {}, cancelCrop: () => {},
     zoomStep: (_: 1 | -1) => {}, zoomFit: () => {},
@@ -558,7 +564,7 @@ export default function Editor() {
   actions.current = {
     // With words selected in the text tool, Ctrl+C copies the text instead of the image.
     copy: () => (tool === "ocr" && wordSel.size ? copyWords(false) : copy()),
-    quickSave, saveAs, openFile, paste, deleteSelection, order, chooseTool,
+    quickSave, saveAs, openFile, paste, pin: () => { pin(); }, deleteSelection, order, chooseTool,
     hasImage: !!source, selectAll: () => setSelected(annotations.map((a) => a.id)),
     reviewing, applyReview: applyReviewNow, cancelReview,
     cropping, applyCrop, cancelCrop,
@@ -583,6 +589,7 @@ export default function Editor() {
         else if (k === "s" && e.shiftKey) a.saveAs();
         else if (k === "s") a.quickSave();
         else if (k === "o") a.openFile();
+        else if (k === "p" && a.hasImage) a.pin();
         else if (k === "v") a.paste();
         else if (k === "z" && e.shiftKey) dispatch({ type: "redo" });
         else if (k === "z") dispatch({ type: "undo" });
@@ -638,6 +645,7 @@ export default function Editor() {
           <button className="primary" disabled={!source || busy || reviewing} onClick={copy} title="Ctrl+C"><Copy size={15} aria-hidden />{t.toolbar.copy}</button>
           <button disabled={!source || busy || reviewing} onClick={quickSave} title="Ctrl+S"><Save size={15} aria-hidden />{t.toolbar.save}</button>
           <button disabled={!source || busy || reviewing} onClick={saveAs} title="Ctrl+Shift+S"><SaveAll size={15} aria-hidden />{t.toolbar.saveAs}</button>
+          <button disabled={!source || busy || reviewing} onClick={pin} title={t.toolbar.pinHint}><Pin size={15} aria-hidden />{t.toolbar.pin}</button>
           <button
             className="drag-out" disabled={!source || busy || reviewing} onMouseDown={(e) => { if (e.button === 0) dragOut(); }}
             title={t.toolbar.dragHint}

@@ -23,6 +23,8 @@ export const en = {
     dragHint: "Press and drag into another app",
     zoomHint: "Zoom: Ctrl+scroll, Ctrl++ / Ctrl+−. Ctrl+0 or click to fit. Space+drag or middle button to pan.",
     zoomLabel: (pct: string) => `Zoom ${pct}, click to fit`,
+    pin: "Pin",
+    pinHint: "Keep it on top of other windows (Ctrl+P)",
   },
   tools: {
     select: "Select",
@@ -86,6 +88,7 @@ export const en = {
   },
   toast: {
     copied: "Copied to clipboard",
+    pinned: "Pinned on top · Esc in the pin closes it",
     saved: (path: string) => `Saved: ${path}`,
     allTextCopied: "All text copied",
     selectedTextCopied: "Selected text copied",
@@ -134,7 +137,7 @@ export const en = {
     empty: "No screenshots yet.",
     open: "Open",
     remove: "Delete",
-    sources: { area: "Area", window: "Window", fullscreen: "Full screen", file: "File", clipboard: "Clipboard", history: "History" },
+    sources: { area: "Area", window: "Window", fullscreen: "Full screen", file: "File", clipboard: "Clipboard", history: "History", pin: "Pin" },
   },
   permission: {
     title: "Screen Recording permission needed",
@@ -146,6 +149,12 @@ export const en = {
     restart: "Restart",
     stale: "Already turned on but still asked? After an update macOS can keep an old entry that no longer matches the app. Reset it, turn Lumela on again and restart.",
     reset: "Reset permission",
+  },
+  pin: {
+    title: "Pinned screenshot",
+    hint: "Drag to move · scroll to resize · − / + or 1–9, 0 for opacity · double-click to edit · Esc to close",
+    edit: "Open in the editor",
+    close: "Close (Esc)",
   },
   overlay: {
     windowHint: "Click: capture window  ·  Space: area mode  ·  Esc: cancel",

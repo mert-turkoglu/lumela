@@ -85,6 +85,7 @@ Lumela checks for new versions in the background and offers a one-click update: 
 | **Sizes** | Free, 1:1, 4:3, 3:2, 16:9, 9:16 and presets for X/Twitter, Instagram, LinkedIn, Facebook and YouTube. |
 | **Annotate** | Arrows (straight, curved, double, line), text, rectangles, ellipses, highlights, numbered steps and a freehand pen or highlighter. Move, resize, layer order and undo/redo. |
 | **Redact** | Pixelate, blur or solid boxes. **Auto redact** finds emails, credit card numbers, IBANs, Turkish ID numbers (T.C. Kimlik No), IP addresses and API keys in one click, and phone numbers if you turn that on. |
+| **Pin** | Keep a result on top of other windows as a reference: move it, resize it with the scroll wheel, fade it, open several. On Linux, staying on top is up to the window manager: it works on X11 and may not on some Wayland compositors. |
 | **Copy text** | On-device text recognition: select words on the image and copy them. |
 | **Export** | Copy, save, save as PNG/JPEG, or drag straight into another app. Lossless PNG compression. Optional watermark. |
 | **Organise** | Presets, a history of past screenshots with their edits, and configurable shortcuts. |
@@ -118,6 +119,7 @@ Lumela checks for new versions in the background and offers a one-click update: 
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> | Capture the full screen |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Copy / Save / Save as |
 | <kbd>Ctrl</kbd>+<kbd>V</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open from the clipboard / a file |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Pin the result on top of other windows (in the pin: scroll to resize, <kbd>-</kbd> / <kbd>+</kbd> for opacity, <kbd>Esc</kbd> to close) |
 | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd> <kbd>T</kbd> <kbd>V</kbd> | Arrow, text, redact, shape, step, select text, select |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo |
 | <kbd>Delete</kbd>, <kbd>[</kbd> <kbd>]</kbd> | Delete, send backward / bring forward |
