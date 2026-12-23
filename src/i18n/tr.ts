@@ -32,6 +32,7 @@ export const tr: Dict = {
     step: "Adım",
     pen: "Kalem",
     penModes: { pen: "Kalem", highlighter: "Fosforlu kalem" },
+    crop: "Kırp",
     ocr: "Metin seç",
     undo: "Geri al (Ctrl+Z)",
     redo: "Yinele (Ctrl+Y)",
@@ -62,6 +63,13 @@ export const tr: Dict = {
     window: "Pencere yakala (Space ile geçiş)",
     fullscreen: "Tam ekran",
     paste: "Panodan / dosyadan aç",
+  },
+  crop: {
+    apply: "Uygula",
+    cancel: "İptal",
+    reset: "Kırpmayı sıfırla",
+    resetHint: "Ekran görüntüsünün tamamına (veya otomatik dengeye) dön",
+    finishFirst: "Önce kırpmayı uygulayın veya iptal edin",
   },
   review: {
     title: "Otomatik karartmayı kontrol et",

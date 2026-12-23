@@ -31,6 +31,7 @@ export const en = {
     step: "Step",
     pen: "Pen",
     penModes: { pen: "Pen", highlighter: "Highlighter" },
+    crop: "Crop",
     ocr: "Select text",
     undo: "Undo (Ctrl+Z)",
     redo: "Redo (Ctrl+Y)",
@@ -61,6 +62,13 @@ export const en = {
     window: "Capture a window (Space to switch)",
     fullscreen: "Full screen",
     paste: "Paste / open a file",
+  },
+  crop: {
+    apply: "Apply",
+    cancel: "Cancel",
+    reset: "Reset crop",
+    resetHint: "Back to the whole screenshot (or auto-balance)",
+    finishFirst: "Apply or cancel the crop first",
   },
   review: {
     title: "Check auto redact",

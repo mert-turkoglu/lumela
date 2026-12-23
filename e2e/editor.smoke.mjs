@@ -598,6 +598,194 @@ const reopened = (await pens()).find((a) => a.id === histPen?.id);
 check("a stroke is saved with the history entry", !!reopened && JSON.stringify(reopened.points) === JSON.stringify(histPen.points));
 await pn.close();
 
+// Crop: draw, resize, move, cancel, apply, undo/redo; annotations, export, auto redact and history follow it.
+const cr = await browser.newPage({ viewport: { width: 1500, height: 950 }, locale: "en-US" });
+cr.on("pageerror", (e) => errors.push(String(e)));
+await cr.addInitScript(() => {
+  localStorage.setItem("scs.settings.v1", JSON.stringify({
+    state: { beautify: { autoBalance: false, autoBackground: false, padding: 10, inset: 0, ratio: "auto" } }, version: 0,
+  }));
+});
+await cr.goto(url);
+await cr.waitForSelector(".annotation-layer canvas", { timeout: 15000 });
+await cr.waitForTimeout(300);
+const cframes = () => cr.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+// While cropping (and before any crop) the preview shows the whole 1280×800 screenshot at the usual layout.
+const cbox = async () => cr.locator(".annotation-layer").boundingBox();
+const cat = async (x, y) => { const b = await cbox(); return { x: b.x + ((PAD + x) / LW) * b.width, y: b.y + ((PAD + y) / LH) * b.height }; };
+const cdrag = async (a, b, steps = 8) => {
+  await cr.mouse.move(a.x, a.y);
+  await cr.mouse.down();
+  await cr.mouse.move(b.x, b.y, { steps });
+  await cr.mouse.up();
+  await cframes();
+};
+const cstate = () => cr.evaluate(() => ({ crop: window.__scs.crop, draft: window.__scs.cropDraft, tool: window.__scs.tool, annotations: window.__scs.annotations }));
+const cTool = async (key, tool) => {
+  await cr.keyboard.press(key);
+  await cr.waitForFunction((t) => window.__scs?.tool === t, tool, { timeout: 5000 });
+  await cframes();
+};
+const sizeText = () => cr.locator(".toolbar .dim").first().textContent();
+
+// A rectangle annotation on the Save button, to follow through the crop.
+await cTool("Digit4", "shape");
+await cdrag(await cat(110, 480), await cat(290, 528));
+const rect0 = (await cstate()).annotations.at(-1);
+
+await cTool("KeyC", "crop");
+check("C starts the crop tool on the whole screenshot", (await cr.locator(".crop-layer").count()) === 1 && JSON.stringify((await cstate()).draft) === '{"x":0,"y":0,"w":1280,"h":800}', JSON.stringify((await cstate()).draft));
+check("the crop tool offers Apply and Cancel", (await cr.locator(".toolbar2 button", { hasText: "Apply" }).count()) === 1 && (await cr.locator(".toolbar2 button", { hasText: "Cancel" }).count()) === 1);
+check("there is nothing to reset before a crop is set", (await cr.locator(".toolbar2 button", { hasText: "Reset crop" }).count()) === 0);
+// Drawing a new rectangle needs a press outside the current box; the whole image is the box, so drag its corner handles first.
+const handle = async (h) => { const b = await cr.locator(`.crop-handle.${h}`).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+const fitNow = (await cbox()).width / LW;
+let hp = await handle("nw");
+await cdrag(hp, { x: hp.x + 100 * fitNow, y: hp.y + 400 * fitNow });
+hp = await handle("se");
+await cdrag(hp, { x: hp.x - 680 * fitNow, y: hp.y - 200 * fitNow });
+let d = (await cstate()).draft;
+check("dragging the corner handles resizes the crop", Math.abs(d.x - 100) <= 1 && Math.abs(d.y - 400) <= 1 && Math.abs(d.w - 500) <= 2 && Math.abs(d.h - 200) <= 2, JSON.stringify(d));
+check("the toolbar shows the crop size", (await cr.locator(".toolbar2 .crop-dims").textContent()) === `${d.w} × ${d.h}`);
+// Move it by dragging inside, then draw a fresh one outside it.
+const inside = await cat(d.x + d.w / 2, d.y + d.h / 2);
+await cdrag(inside, { x: inside.x - 50 * fitNow, y: inside.y + 30 * fitNow });
+const d2 = (await cstate()).draft;
+check("dragging inside moves the crop without resizing", Math.abs(d2.x - (d.x - 50)) <= 1 && Math.abs(d2.y - (d.y + 30)) <= 1 && d2.w === d.w && d2.h === d.h, JSON.stringify(d2));
+await cdrag(await cat(900, 100), await cat(700, 20));
+d = (await cstate()).draft;
+check("dragging outside draws a new crop", Math.abs(d.x - 700) <= 1 && Math.abs(d.y - 20) <= 1 && Math.abs(d.w - 200) <= 2 && Math.abs(d.h - 80) <= 2, JSON.stringify(d));
+await cdrag(await cat(1100, 100), await cat(1600, 900));
+d = (await cstate()).draft;
+check("a crop stops at the image edge", d.x + d.w === 1280 && d.y + d.h === 800, JSON.stringify(d));
+check("the annotations are still shown over the whole screenshot", (await cstate()).annotations.length === 1);
+await cr.screenshot({ path: join(out, "15a-crop-editing.png") });
+
+// Saving while cropping is blocked until the crop is applied or cancelled.
+const cLogs = [];
+cr.on("console", (m) => cLogs.push(m.text()));
+await cr.keyboard.press("Control+s");
+await cr.waitForTimeout(300);
+check("saving while cropping says to finish first", (await cr.locator(".toast").textContent()).includes("Apply or cancel the crop") && !cLogs.some((l) => l.includes("[mock] save_bytes")));
+await cr.keyboard.press("Escape");
+await cframes();
+let st = await cstate();
+check("Esc cancels the crop", st.crop === null && st.draft === null && st.tool === "select" && (await cr.locator(".crop-layer").count()) === 0);
+check("cancelling leaves the annotations where they were", JSON.stringify(st.annotations[0]) === JSON.stringify(rect0));
+
+// Crop around the Save button and apply with Enter.
+await cTool("KeyC", "crop");
+hp = await handle("nw");
+await cdrag(hp, { x: hp.x + 100 * fitNow, y: hp.y + 400 * fitNow });
+hp = await handle("se");
+await cdrag(hp, { x: hp.x - 680 * fitNow, y: hp.y - 200 * fitNow });
+const applied = (await cstate()).draft;
+await cr.keyboard.press("Enter");
+await cframes();
+st = await cstate();
+check("Enter applies the crop", JSON.stringify(st.crop) === JSON.stringify(applied) && st.tool === "select" && (await cr.locator(".crop-layer").count()) === 0, JSON.stringify(st.crop));
+const r1 = st.annotations[0];
+check("annotations stay over the same content after a crop", Math.abs(r1.x - (rect0.x - applied.x)) < 1e-6 && Math.abs(r1.y - (rect0.y - applied.y)) < 1e-6 && r1.w === rect0.w,
+  `(${rect0.x.toFixed(1)},${rect0.y.toFixed(1)}) → (${r1.x.toFixed(1)},${r1.y.toFixed(1)})`);
+await cr.screenshot({ path: join(out, "15b-cropped.png") });
+
+// Export uses the crop: with no background it is exactly the crop's size, and the Save button is where it was.
+await cr.locator("button.no-background").click();
+await cr.waitForFunction((t) => document.querySelector(".toolbar .dim")?.textContent === t, `${applied.w} × ${applied.h}`, { timeout: 5000 }).catch(() => {});
+check("the size label shows the crop size", (await sizeText()) === `${applied.w} × ${applied.h}`, await sizeText());
+await cr.evaluate(() => { window.__lastExport = null; });
+await cr.keyboard.press("Control+s");
+await cr.waitForFunction(() => window.__lastExport?.cmd === "save_bytes", null, { timeout: 5000 });
+const cropExport = await cr.evaluate(async (pt) => {
+  const raw = window.__lastExport.bytes;
+  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(Object.values(raw));
+  const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  const c = new OffscreenCanvas(bmp.width, bmp.height);
+  const g = c.getContext("2d");
+  g.drawImage(bmp, 0, 0);
+  return { size: `${bmp.width}×${bmp.height}`, button: [...g.getImageData(pt.x, pt.y, 1, 1).data] };
+}, { x: 200 - applied.x, y: 500 - applied.y });
+check("the export has the crop's size", cropExport.size === `${applied.w}×${applied.h}`, cropExport.size);
+check("the export shows the cropped content in place", cropExport.button.join() === "10,132,255,255", cropExport.button.join());
+await cr.evaluate(() => { window.__lastExport = null; });
+await cr.locator("button.primary", { hasText: "Copy" }).click();
+await cr.waitForFunction(() => window.__lastExport?.cmd === "copy_rgba", null, { timeout: 5000 });
+const copied = await cr.evaluate(() => { const b = window.__lastExport.bytes; return (b.length ?? Object.keys(b).length); });
+check("copy uses the crop too", copied === applied.w * applied.h * 4, String(copied));
+await cr.locator('.swatch[title="Azure"]').click();
+await cframes();
+
+// Undo and redo step through the crop together with the annotations.
+await cr.keyboard.press("Control+z");
+await cframes();
+st = await cstate();
+check("undo takes the crop back and the annotation with it", st.crop === null && JSON.stringify(st.annotations[0]) === JSON.stringify(rect0));
+await cr.keyboard.press("Control+y");
+await cframes();
+st = await cstate();
+check("redo crops again", JSON.stringify(st.crop) === JSON.stringify(applied) && Math.abs(st.annotations[0].x - r1.x) < 1e-6);
+
+// Auto redact after a crop: the found areas land on the same text.
+await cTool("KeyC", "crop");
+hp = await handle("nw");
+await cdrag(hp, { x: hp.x - 0 * fitNow, y: hp.y - 300 * fitNow });
+const textCrop = (await cstate()).draft;
+await cr.keyboard.press("Enter");
+await cframes();
+check("a crop can be changed again", JSON.stringify((await cstate()).crop) === JSON.stringify(textCrop), JSON.stringify(textCrop));
+await cr.locator("button", { hasText: "Auto redact" }).click();
+await cr.waitForSelector(".review-bar", { timeout: 5000 });
+await cr.keyboard.press("Enter");
+await cframes();
+const reds = (await cstate()).annotations.filter((a) => a.kind === "redact");
+// The mock's email hit is at image x 176, y 172, padded by 2 × the size unit of the crop.
+const email = reds[0];
+const hitPad = 2 * Math.max(1, Math.max(textCrop.w, textCrop.h) / 1000);
+check("auto redact hits land on the same text after a crop", !!email && Math.abs(email.x + textCrop.x - (176 - hitPad)) < 0.5 && Math.abs(email.y + textCrop.y - (172 - hitPad)) < 0.5,
+  JSON.stringify(email && { x: email.x + textCrop.x, y: email.y + textCrop.y }));
+await cr.keyboard.press("Control+z");
+await cframes();
+
+// Reset goes back to the whole screenshot (auto-balance is off here), in one undo step.
+await cTool("KeyC", "crop");
+check("with a crop set, the crop tool offers Reset", (await cr.locator(".toolbar2 button", { hasText: "Reset crop" }).count()) === 1);
+await cr.locator(".toolbar2 button", { hasText: "Reset crop" }).click();
+await cframes();
+st = await cstate();
+check("Reset crop goes back to the whole screenshot", st.crop === null && st.tool === "select" && JSON.stringify(st.annotations[0]) === JSON.stringify(rect0));
+await cr.keyboard.press("Control+z");
+await cframes();
+check("undo brings the reset crop back", JSON.stringify((await cstate()).crop) === JSON.stringify(textCrop));
+
+// Ctrl+Z while cropping leaves the crop tool and undoes the last change.
+await cTool("KeyC", "crop");
+await cr.keyboard.press("Control+z");
+await cframes();
+st = await cstate();
+check("Ctrl+Z while cropping leaves the tool and undoes", st.tool === "select" && st.draft === null && JSON.stringify(st.crop) === JSON.stringify(applied), JSON.stringify(st.crop));
+
+// The crop is saved with the history entry.
+await cr.locator("button", { hasText: "History" }).first().click();
+await cr.locator(".history-item").first().click();
+await cr.waitForFunction(() => window.__scs.annotations.some((a) => a.id === "h1"), null, { timeout: 5000 });
+check("opening another image starts uncropped", (await cstate()).crop === null);
+await cTool("KeyC", "crop");
+hp = await handle("se");
+await cdrag(hp, { x: hp.x - 280 * fitNow, y: hp.y - 200 * fitNow });
+const histCrop = (await cstate()).draft;
+await cr.keyboard.press("Enter");
+await cframes();
+const h1x = (await cstate()).annotations.find((a) => a.id === "h1").x1;
+await cr.waitForTimeout(1100);
+await cr.locator("button", { hasText: "History" }).first().click();
+await cr.locator(".history-item").first().click();
+await cr.waitForFunction(() => window.__scs.history.past.length === 0, null, { timeout: 5000 });
+await cframes();
+st = await cstate();
+check("the crop is saved with the history entry", JSON.stringify(st.crop) === JSON.stringify(histCrop), JSON.stringify(st.crop));
+check("its annotations come back relative to the crop", st.annotations.find((a) => a.id === "h1")?.x1 === h1x);
+await cr.close();
+
 // macOS permission dialog: shown when access is denied, Reset clears the grant and
 // then opens System Settings.
 const pp = await browser.newPage({ viewport: { width: 1200, height: 800 }, locale: "en-US" });

@@ -1,4 +1,4 @@
-import { BringToFront, EyeOff, ListOrdered, MousePointer2, MoveUpRight, PenLine, Redo2, ScanText, SendToBack, Shapes, Sparkles, Trash2, Type, Undo2, type LucideIcon } from "lucide-react";
+import { BringToFront, Check, Crop, EyeOff, RotateCcw, X, ListOrdered, MousePointer2, MoveUpRight, PenLine, Redo2, ScanText, SendToBack, Shapes, Sparkles, Trash2, Type, Undo2, type LucideIcon } from "lucide-react";
 import type { Annotation, ArrowStyle, PenMode, RedactMode, ShapeKind } from "../lib/annotations";
 import { PALETTE, ToolStyle, useStore } from "../lib/store";
 import type { Tool } from "./AnnotationLayer";
@@ -13,6 +13,7 @@ const TOOLS: { id: Tool; label: (t: Dict) => string; key: string; Icon: LucideIc
   { id: "shape", label: (t) => t.tools.shape, key: "4", Icon: Shapes },
   { id: "step", label: (t) => t.tools.step, key: "5", Icon: ListOrdered },
   { id: "pen", label: (t) => t.tools.pen, key: "6", Icon: PenLine },
+  { id: "crop", label: (t) => t.tools.crop, key: "C", Icon: Crop },
   { id: "ocr", label: (t) => t.tools.ocr, key: "T", Icon: ScanText },
 ];
 
@@ -35,6 +36,8 @@ interface Props {
   autoRedactBusy: boolean;
   /** Found areas are waiting for a check; another run would replace them. */
   autoRedactReviewing: boolean;
+  /** Crop tool: the crop being edited, and whether a crop of the person's own is in effect. */
+  crop: { active: boolean; size: { w: number; h: number } | null; isSet: boolean; onApply: () => void; onCancel: () => void; onReset: () => void };
 }
 
 function Colors({ value, onChange }: { value: string; onChange: (c: string) => void }) {
@@ -170,6 +173,14 @@ export default function ToolBar(p: Props) {
           <>
             <Range label={t.tools.size} value={style.stepSize} min={8} max={60} onChange={(stepSize) => change({ stepSize })} />
             <Colors value={style.stepColor} onChange={(stepColor) => change({ stepColor })} />
+          </>
+        )}
+        {p.tool === "crop" && p.crop.active && (
+          <>
+            {p.crop.size && <span className="dim crop-dims">{p.crop.size.w} × {p.crop.size.h}</span>}
+            <button className="primary" onClick={p.crop.onApply} title="Enter"><Check size={15} aria-hidden />{t.crop.apply}</button>
+            <button onClick={p.crop.onCancel} title="Esc"><X size={15} aria-hidden />{t.crop.cancel}</button>
+            {p.crop.isSet && <button onClick={p.crop.onReset} title={t.crop.resetHint}><RotateCcw size={15} aria-hidden />{t.crop.reset}</button>}
           </>
         )}
         {p.tool === "ocr" && (

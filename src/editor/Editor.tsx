@@ -5,10 +5,12 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
-  Annotation, applyStyle, drawAnnotations, emptyHistory, historyReducer, RenderContext, renumberSteps, reorder,
+  Annotation, applyStyle, drawAnnotations, History as UndoHistory, historyReducer, RenderContext, renumberSteps, reorder,
   TextAnn,
 } from "../lib/annotations";
-import { autoGradient, Background, computeLayout, DEFAULT_SETTINGS, dominantEdgeColor, Layout, trimBounds, unit } from "../lib/beautify";
+import { autoGradient, Background, Box, computeLayout, DEFAULT_SETTINGS, dominantEdgeColor, Layout, trimBounds, unit } from "../lib/beautify";
+import { effectiveCrop, parseSavedCrop, sameBox, shiftAnnotations } from "../lib/crop";
+import CropLayer from "./CropLayer";
 import {
   copyCanvas, copyText, currentInfo, currentPixels, detectSensitive, ImageInfo, loadClipboardImage, loadImageFile, ocrCurrent,
   OcrResult, readImageFile, saveCanvas, startCapture,
@@ -24,7 +26,10 @@ import { getT, useT } from "../i18n";
 import TextSelectLayer from "./TextSelectLayer";
 
 /** Editor state kept with each history entry. */
-interface SavedState { beautify?: import("../lib/beautify").BeautifySettings; annotations?: Annotation[] }
+interface SavedState { beautify?: import("../lib/beautify").BeautifySettings; annotations?: Annotation[]; crop?: Box | null }
+/** What undo and redo step through: the annotations and the crop, which they are placed relative to. */
+interface Doc { annotations: Annotation[]; crop: Box | null }
+const emptyDoc: UndoHistory<Doc> = { past: [], present: { annotations: [], crop: null }, future: [] };
 import { BackgroundImage, render, Source, Watermark } from "../lib/render";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { tempDir, join } from "@tauri-apps/api/path";
@@ -90,28 +95,35 @@ export default function Editor() {
       if (saved?.beautify) useStore.setState({ beautify: { ...DEFAULT_SETTINGS, ...saved.beautify }, activePresetId: null });
     }
     setImg({ info, canvas, edge, trimmed });
-    dispatch({ type: "reset", next: saved?.annotations ?? [] });
+    dispatch({ type: "reset", next: { annotations: saved?.annotations ?? [], crop: parseSavedCrop(saved?.crop) } });
     setSelected([]);
     setEditing(null);
+    setCropDraft(null);
     if (useStore.getState().prefs.sounds && ["area", "window", "fullscreen"].includes(info.source)) playShutter();
   }, []);
 
-  const [history, dispatch] = useReducer(historyReducer, emptyHistory);
-  const annotations = history.present;
+  const [history, dispatch] = useReducer(historyReducer<Doc>, emptyDoc);
+  const annotations = history.present.annotations;
+  const userCrop = history.present.crop;
+  const docRef = useRef(history.present);
+  docRef.current = history.present;
   const [tool, setTool] = useState<Tool>("select");
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState<{ id: string; isNew: boolean } | null>(null);
-  const commit = useCallback((next: Annotation[]) => dispatch({ type: "commit", next }), []);
+  /** The crop being edited while the crop tool is on (image pixels), null otherwise. */
+  const [cropDraft, setCropDraft] = useState<Box | null>(null);
+  const commit = useCallback((next: Annotation[]) => dispatch({ type: "commit", next: { ...docRef.current, annotations: next } }), []);
+  const replace = (next: Annotation[]) => dispatch({ type: "replace", next: { ...docRef.current, annotations: next } });
   // Keep the history entry's editor state up to date (debounced).
   const historyId = img?.info.historyId ?? null;
   useEffect(() => {
     if (!historyId) return;
     const t = window.setTimeout(() => {
-      const state: SavedState = { beautify, annotations };
+      const state: SavedState = { beautify, annotations, crop: userCrop };
       historyPutState(historyId, JSON.stringify(state)).catch(() => {});
     }, 800);
     return () => window.clearTimeout(t);
-  }, [historyId, beautify, annotations]);
+  }, [historyId, beautify, annotations, userCrop]);
 
   const [showHistory, setShowHistory] = useState(false);
   const [showPermission, setShowPermission] = useState(false);
@@ -147,7 +159,7 @@ export default function Editor() {
   }, []);
 
   // Test hook for the browser smoke test (dev builds only).
-  if (import.meta.env.DEV) (window as unknown as { __scs: unknown }).__scs = { annotations, history, selected, tool };
+  if (import.meta.env.DEV) (window as unknown as { __scs: unknown }).__scs = { annotations, history, selected, tool, crop: userCrop, cropDraft };
 
   // ------------------------------------------------------------ events
   useEffect(() => {
@@ -181,17 +193,33 @@ export default function Editor() {
   }, []);
 
   // ------------------------------------------------------------ render
-  const source: Source | null = useMemo(() => {
+  /** The crop auto-balance would use (the whole screenshot when it is off). */
+  const autoCrop: Box | null = useMemo(() => {
     if (!img) return null;
     const full = { x: 0, y: 0, w: img.info.width, h: img.info.height };
+    // With no background the screenshot is exported as captured, so auto-balance does not trim it.
+    return beautify.autoBalance && beautify.frame ? img.trimmed : full;
+  }, [img, beautify.autoBalance, beautify.frame]);
+  const source: Source | null = useMemo(() => {
+    if (!img || !autoCrop) return null;
     return {
       canvas: img.canvas,
-      // With no background the screenshot is exported as captured, so auto-balance does not trim it.
-      crop: beautify.autoBalance && beautify.frame ? img.trimmed : full,
+      // A crop of the person's own replaces auto-balance while it is set.
+      crop: effectiveCrop(userCrop, autoCrop, img.info.width, img.info.height),
       edge: img.edge,
       minRadius: img.info.source === "window" ? 10 : 0,
     };
-  }, [img, beautify.autoBalance, beautify.frame]);
+  }, [img, autoCrop, userCrop]);
+  // While cropping, the preview shows the whole screenshot with the annotations where they are on it.
+  const cropping = cropDraft !== null && !!img && !!source;
+  const shown: Source | null = useMemo(
+    () => (cropping ? { ...source!, crop: { x: 0, y: 0, w: img!.info.width, h: img!.info.height } } : source),
+    [cropping, source, img],
+  );
+  const shownAnnotations = useMemo(
+    () => (cropping ? shiftAnnotations(annotations, source!.crop, shown!.crop) : annotations),
+    [cropping, annotations, source, shown],
+  );
 
   const background: Background = useMemo(
     () => (!beautify.frame ? { kind: "none" } : beautify.autoBackground && img ? autoGradient(img.edge) : beautify.background),
@@ -208,17 +236,18 @@ export default function Editor() {
 
   useEffect(() => {
     const c = previewRef.current;
-    if (!c || !source) return;
-    const L = computeLayout(source.crop.w, source.crop.h, beautify, source.minRadius);
+    if (!c || !shown) return;
+    const L = computeLayout(shown.crop.w, shown.crop.h, beautify, shown.minRadius);
     const dpr = window.devicePixelRatio || 1;
     const fit = Math.max(0.01, Math.min(1, (stageSize.w - 64) / L.width, (stageSize.h - 64) / L.height));
-    render(c, source, beautify, background, fit * dpr, bgImage, watermark);
+    render(c, shown, beautify, background, fit * dpr, bgImage, watermark);
     c.style.width = `${L.width * fit}px`;
     c.style.height = `${L.height * fit}px`;
     setView({ layout: L, fit });
-  }, [source, beautify, background, bgImage, watermark, stageSize]);
+  }, [shown, beautify, background, bgImage, watermark, stageSize]);
 
   const rc: RenderContext | null = useMemo(() => (source ? { source: source.canvas, crop: source.crop } : null), [source]);
+  const shownRc: RenderContext | null = useMemo(() => (shown ? { source: shown.canvas, crop: shown.crop } : null), [shown]);
   const u = source ? unit(source.crop.w, source.crop.h) : 1;
 
   const renderFull = useCallback(() => {
@@ -240,8 +269,31 @@ export default function Editor() {
   const styleSelection = (patch: Parameters<typeof applyStyle>[1]) =>
     commit(annotations.map((a) => (selected.includes(a.id) ? applyStyle(a, patch, u) : a)));
   const chooseTool = (t: Tool) => {
+    // The crop tool starts from the crop in effect; leaving it any other way than Apply discards the change.
+    if (t === "crop") {
+      if (!source || reviewing) return;
+      setCropDraft(source.crop);
+      setEditing(null);
+    } else setCropDraft(null);
     setTool(t);
     if (t !== "select") setSelected([]);
+  };
+  const applyCrop = () => {
+    if (!cropDraft || !source) return;
+    if (!sameBox(cropDraft, source.crop)) {
+      // Annotations follow the crop so they stay over the same pixels; one undo step for both.
+      dispatch({ type: "commit", next: { annotations: shiftAnnotations(annotations, source.crop, cropDraft), crop: cropDraft } });
+    }
+    setCropDraft(null);
+    setTool("select");
+  };
+  const cancelCrop = () => { setCropDraft(null); setTool("select"); };
+  /** Back to the automatic crop (auto-balance or the whole screenshot), as one undo step. */
+  const resetCrop = () => {
+    if (!source || !autoCrop) return;
+    if (userCrop) dispatch({ type: "commit", next: { annotations: shiftAnnotations(annotations, source.crop, autoCrop), crop: null } });
+    setCropDraft(null);
+    setTool("select");
   };
 
   const editingAnn = editing ? (annotations.find((a) => a.id === editing.id) as TextAnn | undefined) : undefined;
@@ -251,12 +303,13 @@ export default function Editor() {
       ? annotations.map((a) => (a.id === editing.id ? { ...a, text, x, y } : a))
       : annotations.filter((a) => a.id !== editing.id);
     // A new text is one undo step together with its creation.
-    dispatch({ type: editing.isNew ? "replace" : "commit", next });
+    if (editing.isNew) replace(next);
+    else commit(next);
     if (!text) setSelected([]);
     setEditing(null);
   };
   const cancelText = () => {
-    if (editing?.isNew) dispatch({ type: "replace", next: annotations.filter((a) => a.id !== editing.id) });
+    if (editing?.isNew) replace(annotations.filter((a) => a.id !== editing.id));
     setEditing(null);
   };
 
@@ -336,6 +389,10 @@ export default function Editor() {
       notify(t.review.finishFirst, true);
       return;
     }
+    if (cropping) {
+      notify(t.crop.finishFirst, true);
+      return;
+    }
     setBusy(true);
     try { await fn(); } catch (e) { notify(String(e), true); } finally { setBusy(false); }
   };
@@ -399,6 +456,7 @@ export default function Editor() {
   const actions = useRef({
     copy: () => {}, quickSave, saveAs, openFile, paste, deleteSelection, order, chooseTool, hasImage: false, selectAll: () => {},
     reviewing: false, applyReview: () => {}, cancelReview: () => {},
+    cropping: false, applyCrop: () => {}, cancelCrop: () => {},
   });
   actions.current = {
     // With words selected in the text tool, Ctrl+C copies the text instead of the image.
@@ -406,6 +464,7 @@ export default function Editor() {
     quickSave, saveAs, openFile, paste, deleteSelection, order, chooseTool,
     hasImage: !!source, selectAll: () => setSelected(annotations.map((a) => a.id)),
     reviewing, applyReview: applyReviewNow, cancelReview,
+    cropping, applyCrop, cancelCrop,
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -416,7 +475,12 @@ export default function Editor() {
       if (a.reviewing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "Enter" || e.key === "Escape")) {
         if (e.key === "Enter") a.applyReview();
         else a.cancelReview();
+      } else if (a.cropping && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "Enter" || e.key === "Escape")) {
+        if (e.key === "Enter") a.applyCrop();
+        else a.cancelCrop();
       } else if (e.ctrlKey || e.metaKey) {
+        // Undo and redo apply to the document, not to a crop being edited: leave the crop tool first.
+        if (a.cropping && (k === "z" || k === "y")) a.cancelCrop();
         if (k === "c") a.copy();
         else if (k === "s" && e.shiftKey) a.saveAs();
         else if (k === "s") a.quickSave();
@@ -438,6 +502,7 @@ export default function Editor() {
       else if (e.code === "Digit5") a.chooseTool("step");
       else if (e.code === "Digit6") a.chooseTool("pen");
       else if (k === "t") a.chooseTool("ocr");
+      else if (k === "c") a.chooseTool("crop");
       else if (e.key === "]") a.order(true);
       else if (e.key === "[") a.order(false);
       else handled = false;
@@ -475,10 +540,12 @@ export default function Editor() {
       <ToolBar
         tool={tool} setTool={chooseTool} selection={selection} disabled={!source}
         canUndo={history.past.length > 0} canRedo={history.future.length > 0}
-        onUndo={() => dispatch({ type: "undo" })} onRedo={() => dispatch({ type: "redo" })}
+        onUndo={() => { if (cropping) cancelCrop(); dispatch({ type: "undo" }); }}
+        onRedo={() => { if (cropping) cancelCrop(); dispatch({ type: "redo" }); }}
         onDelete={deleteSelection} onOrder={order} onStyleSelection={styleSelection}
         ocr={{ busy: ocrBusy, words: words.length, selected: wordSel.size, onCopySelected: () => copyWords(false), onCopyAll: () => copyWords(true) }}
         onAutoRedact={autoRedact} autoRedactBusy={redactBusy} autoRedactReviewing={reviewing}
+        crop={{ active: cropping, size: cropDraft, isSet: !!userCrop, onApply: applyCrop, onCancel: cancelCrop, onReset: resetCrop }}
       />
 
       <main className="workspace">
@@ -486,10 +553,10 @@ export default function Editor() {
           {source ? (
             <div className="canvas-wrap">
               <canvas ref={previewRef} className="preview" />
-              {view && rc && (
+              {view && shownRc && (
                 <AnnotationLayer
-                  layout={view.layout} fit={view.fit} unit={u} annotations={annotations} rc={rc}
-                  tool={tool} style={tools} selected={selected} editingId={editing?.id ?? null}
+                  layout={view.layout} fit={view.fit} unit={u} annotations={shownAnnotations} rc={shownRc}
+                  tool={tool} style={tools} selected={cropping ? [] : selected} editingId={editing?.id ?? null}
                   onSelect={setSelected} onCommit={commit}
                   onEditText={(id, isNew) => setEditing({ id, isNew })}
                 />
@@ -501,6 +568,12 @@ export default function Editor() {
                 <RedactReviewLayer
                   layout={view.layout} fit={view.fit} regions={review.regions} labels={t.review.categories}
                   onChange={(regions) => setReview({ ...review, regions })}
+                />
+              )}
+              {view && cropping && img && (
+                <CropLayer
+                  layout={view.layout} fit={view.fit} imageW={img.info.width} imageH={img.info.height}
+                  crop={cropDraft} onChange={setCropDraft} label={`${cropDraft.w} × ${cropDraft.h}`}
                 />
               )}
               {view && editingAnn && (

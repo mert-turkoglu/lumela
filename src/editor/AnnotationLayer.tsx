@@ -7,7 +7,7 @@ import {
 import type { Layout } from "../lib/beautify";
 import type { ToolStyle } from "../lib/store";
 
-export type Tool = "select" | "arrow" | "text" | "shape" | "redact" | "step" | "pen" | "ocr";
+export type Tool = "select" | "arrow" | "text" | "shape" | "redact" | "step" | "pen" | "crop" | "ocr";
 
 /** Pen points closer than this many screen pixels to the last one are skipped. */
 export const PEN_MIN_SCREEN_DIST = 2;
