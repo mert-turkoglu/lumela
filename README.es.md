@@ -62,7 +62,7 @@ Lumela busca nuevas versiones en segundo plano y ofrece actualizar con un clic: 
 | **Captura** | Área, ventana (pulsa <kbd>Espacio</kbd> al capturar) o pantalla completa, con atajos globales y menú en la bandeja. Varios monitores. Abre desde un archivo, el portapapeles o arrastrando. |
 | **Embellecer** | Fondo automático a partir de los colores del borde, equilibrio automático, degradados, colores sólidos, tu propia imagen o el fondo de escritorio, y margen, relleno, radio de esquinas y sombra. |
 | **Tamaños** | Libre, 1:1, 4:3, 3:2, 16:9, 9:16 y ajustes para X/Twitter, Instagram, LinkedIn, Facebook y YouTube. |
-| **Anotar** | Flechas (rectas, curvas, dobles, línea), texto, rectángulos, elipses y resaltados. Mover, redimensionar, orden de capas y deshacer/rehacer. |
+| **Anotar** | Flechas (rectas, curvas, dobles, línea), texto, rectángulos, elipses, resaltados y un lápiz o rotulador a mano alzada. Mover, redimensionar, orden de capas y deshacer/rehacer. |
 | **Ocultar** | Pixelar, difuminar o cuadros sólidos. **Ocultado automático** encuentra correos, números de tarjeta de crédito, IBAN, números de identidad turcos (T.C. Kimlik No), direcciones IP y claves de API con un clic, y números de teléfono si lo activas. |
 | **Copiar texto** | Reconocimiento de texto en el dispositivo: selecciona palabras en la imagen y cópialas. |
 | **Exportar** | Copiar, guardar, guardar como PNG/JPEG o arrastrar directamente a otra app. Compresión PNG sin pérdida. Marca de agua opcional. |

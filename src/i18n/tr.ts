@@ -30,6 +30,8 @@ export const tr: Dict = {
     redact: "Karart",
     shape: "Şekil",
     step: "Adım",
+    pen: "Kalem",
+    penModes: { pen: "Kalem", highlighter: "Fosforlu kalem" },
     ocr: "Metin seç",
     undo: "Geri al (Ctrl+Z)",
     redo: "Yinele (Ctrl+Y)",
