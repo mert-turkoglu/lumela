@@ -161,7 +161,8 @@ const cases = [
         `  user: demo`,
         `  password: ${S("api-key", "hunter2-fake")}`,
         `  client_secret: ${S("api-key", "fake-client-secret")}`,
-        `  admin_password: ${D("********")}`,
+        // Not a decoy: tesseract reads the mask as letters ("2eeeHEKK"), and covering a mask does no harm.
+        `  admin_password: ********`,
       ].join("\n") + `</pre></body>`,
   },
   {

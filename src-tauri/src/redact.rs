@@ -343,7 +343,8 @@ fn national_id_hits(words: &[Word], used: &[bool]) -> Runs {
         11,
         |_| true,
         |t| {
-            let t = number_group(t);
+            // OCR sometimes adds a stray mark to the end of a number ("10000000146š").
+            let t = number_group(t.trim_end_matches(|c: char| !c.is_ascii()));
             (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit())).then(|| t.into_owned())
         },
         national_id_tr,
@@ -556,18 +557,22 @@ fn phone_hits(words: &[Word], used: &[bool]) -> Runs {
 static KEY_BEGIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)BEGIN\b[A-Z0-9 ]{0,30}PRIVATE\s+KEY").unwrap());
 static KEY_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bEND\b[A-Z0-9 ]{0,30}PRIVATE\s+KEY").unwrap());
 
-/// The lines of a private key between its `-----BEGIN … PRIVATE KEY-----` and `-----END … PRIVATE KEY-----`
+/// Inside a key, any line that says "PRIVATE KEY" closes it: OCR may read the dashes and "END" as something
+/// else ("-—00 OPENSSH PRIVATE KEY-"), and base64 has no spaces, so a body line never says it.
+static KEY_CLOSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)PRIVATE\s+KEY").unwrap());
+
+/// The lines of each private key between its `-----BEGIN … PRIVATE KEY-----` and `-----END … PRIVATE KEY-----`
 /// lines, which stay visible. Every word of those lines belongs to the key, whatever OCR made of it, so
 /// they are covered whole instead of word by word. A key whose END line is outside the capture goes on to
 /// the end of the OCR result.
-fn private_key_lines(lines: &[Line]) -> Vec<usize> {
+fn private_key_blocks(lines: &[Line]) -> Vec<std::ops::Range<usize>> {
     let text: Vec<String> = lines.iter().map(|l| l.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ")).collect();
     let mut out = Vec::new();
     let mut i = 0;
     while i < lines.len() {
         if KEY_BEGIN.is_match(&text[i]) && !KEY_END.is_match(&text[i]) {
-            let end = (i + 1..lines.len()).find(|&j| KEY_END.is_match(&text[j])).unwrap_or(lines.len());
-            out.extend(i + 1..end);
+            let end = (i + 1..lines.len()).find(|&j| KEY_CLOSE.is_match(&text[j])).unwrap_or(lines.len());
+            out.push(i + 1..end);
             i = end;
         } else {
             i += 1;
@@ -766,11 +771,19 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
     // Private keys first: every line of their body is part of the key, however it looks.
     let mut key_block = vec![false; ocr.lines.len()];
     if cats.api_keys {
-        for i in private_key_lines(&ocr.lines) {
-            key_block[i] = true;
-            let n = ocr.lines[i].words.len();
-            if n > 0 {
-                cover(&mut hits, &mut used_lines[i], &ocr.lines[i].words, Category::ApiKey, std::iter::once(0..=n - 1));
+        for block in private_key_blocks(&ocr.lines) {
+            // Every box is as wide as the key's widest line: OCR can drop the end of a line.
+            let words = || ocr.lines[block.clone()].iter().flat_map(|l| &l.words);
+            let left = words().map(|w| w.x).fold(f32::MAX, f32::min);
+            let right = words().map(|w| w.x + w.w).fold(f32::MIN, f32::max);
+            for i in block.clone() {
+                key_block[i] = true;
+                let line = &ocr.lines[i].words;
+                if !line.is_empty() {
+                    used_lines[i].fill(true);
+                    let h = hit(Category::ApiKey, &line.iter().collect::<Vec<_>>());
+                    hits.push(Hit { x: left, w: right - left, ..h });
+                }
             }
         }
     }
@@ -792,14 +805,15 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
 
     for (line, used) in ocr.lines.iter().zip(used_lines.iter_mut()) {
         let mut keys = vec![false; line.words.len()];
-        // National IDs before cards: both are runs of digit groups, and a word taken here can't join a card.
-        if cats.national_ids {
-            let runs = national_id_hits(&line.words, used);
-            cover(&mut hits, used, &line.words, Category::NationalId, runs);
-        }
         if cats.credit_cards {
             let runs = card_hits(&line.words, used);
             cover(&mut hits, used, &line.words, Category::CreditCard, runs);
+        }
+        // National IDs after cards: the last groups of a long card number can pass as an ID on their own
+        // ("4111 1111 1111 1111 110").
+        if cats.national_ids {
+            let runs = national_id_hits(&line.words, used);
+            cover(&mut hits, used, &line.words, Category::NationalId, runs);
         }
         for k in 0..line.words.len() {
             let w = &line.words[k];
@@ -961,6 +975,28 @@ mod tests {
         let hits = detect(&ocr, Categories::default());
         assert!(line_covered(&hits, &ocr.lines[2]) && line_covered(&hits, &ocr.lines[3]), "{hits:?}");
         assert!(line_untouched(&hits, &ocr.lines[0]) && line_untouched(&hits, &ocr.lines[1]), "{hits:?}");
+    }
+
+    #[test]
+    fn a_private_key_ends_at_an_end_line_ocr_misread() {
+        // As Windows reads it: the dashes and "END" come out as something else.
+        let ocr = stacked(&[
+            &["-—BEGIN", "OPENSSH", "PRIVATE", "KEY—"],
+            &["ZmFrZS1h"],
+            &["-—00", "OPENSSH", "PRIVATE", "KEY-"],
+            &["user@demo:•"],
+        ]);
+        let hits = detect(&ocr, Categories::default());
+        assert!(line_covered(&hits, &ocr.lines[1]), "{hits:?}");
+        assert!([0, 2, 3].iter().all(|&i| line_untouched(&hits, &ocr.lines[i])), "{hits:?}");
+    }
+
+    #[test]
+    fn private_key_boxes_are_as_wide_as_the_widest_line() {
+        // OCR dropped the end of the second line; its box still reaches as far as the first one's.
+        let ocr = stacked(&[&["-----BEGIN", "PRIVATE", "KEY-----"], &["ZmFrZS1h", "ZmFrZS1hZmFrZS1h"], &["ZmFrZS1h"]]);
+        let hits = detect(&ocr, Categories::default());
+        assert!(hits.len() == 2 && hits[0].x == hits[1].x && hits[0].w == hits[1].w, "{hits:?}");
     }
 
     #[test]
@@ -1240,6 +1276,7 @@ mod tests {
             (&["Kimlik", "100", "000", "001", "46"][..], 4), // OCR may split the digits
             (&["No", "1000", "0000", "146"][..], 3),
             (&["1000000O146"][..], 1), // an O read for a 0
+            (&["10000000146š"][..], 1), // a stray mark after it
         ] {
             let l = line(words);
             let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
@@ -1271,7 +1308,7 @@ mod tests {
     #[test]
     fn national_id_and_card_on_one_line_are_found_apart() {
         let words = ["TC", "10000000146", "Card", "4111", "1111", "1111", "1111"];
-        assert_eq!(cats_found(&words), vec![Category::NationalId, Category::CreditCard]);
+        assert_eq!(cats_found(&words), vec![Category::CreditCard, Category::NationalId]);
     }
 
     #[test]
