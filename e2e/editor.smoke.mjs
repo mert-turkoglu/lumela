@@ -391,6 +391,13 @@ await sp.locator("nav button", { hasText: "Text recognition" }).click();
 const coverWith = sp.locator("label.field", { hasText: "Cover with" }).locator("select");
 check("auto redact covers with solid boxes by default", (await coverWith.inputValue()) === "solid");
 check("IBAN category can be turned on and off", (await sp.getByText("Bank account numbers (IBAN)").count()) === 1);
+// National ID numbers are on by default, and the choice is saved.
+const nationalIdToggle = sp.locator("label.toggle", { hasText: "National ID numbers" }).locator("input");
+check("national ID numbers are on by default", (await nationalIdToggle.count()) === 1 && (await nationalIdToggle.isChecked()));
+await nationalIdToggle.uncheck();
+const savedNationalIds = await sp.evaluate(() => JSON.parse(localStorage.getItem("scs.settings.v1")).state.prefs.autoRedact.nationalIds);
+check("national ID numbers can be turned off and the choice is saved", savedNationalIds === false, String(savedNationalIds));
+await nationalIdToggle.check();
 // Phone numbers are off until the user turns them on, and the choice is saved.
 const phoneToggle = sp.locator("label.toggle", { hasText: "Phone numbers" }).locator("input");
 check("phone numbers are off by default", (await phoneToggle.count()) === 1 && !(await phoneToggle.isChecked()));

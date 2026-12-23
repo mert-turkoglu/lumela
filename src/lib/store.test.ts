@@ -57,6 +57,12 @@ describe("settings saved by older versions", () => {
     expect(prefs.autoRedact.customWords).toEqual(["acme"]);
   });
 
+  it("look for national ID numbers, unless the user turned that off", () => {
+    const old = { prefs: { autoRedact: { emails: true, creditCards: true, ibans: true, ipAddresses: true, apiKeys: true, customWords: [] } } };
+    expect(merge(old).prefs.autoRedact.nationalIds).toBe(true);
+    expect(merge({ prefs: { autoRedact: { nationalIds: false } } }).prefs.autoRedact.nationalIds).toBe(false);
+  });
+
   it("leave phone numbers off, and keep them on for users who turned them on", () => {
     const old = { prefs: { autoRedact: { emails: true, creditCards: true, ibans: true, ipAddresses: true, apiKeys: true, customWords: [] } } };
     expect(merge(old).prefs.autoRedact.phones).toBe(false);
