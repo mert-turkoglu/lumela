@@ -153,7 +153,7 @@ const cases = [
         `# .env (made-up values)`,
         `DB_HOST=localhost`,
         `DB_PASSWORD=${S("api-key", "fake-password-123")}`,
-        `SECRET_KEY=${S("api-key", "not-a-real-secret-42")}`,
+        `SECRET_KEY=${S("api-key", "not-a-real-secret-42", { windows: "Windows reads this line as rea I—sec ret—42, without its label" })}`,
         `PASSWORD_MIN_LENGTH=${D("8")}`,
         ``,
         `# config.yml`,

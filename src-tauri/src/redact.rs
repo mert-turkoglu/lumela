@@ -586,7 +586,8 @@ fn private_key_blocks(lines: &[Line]) -> Vec<std::ops::Range<usize>> {
 static SECRET_LABEL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)^(?:[a-z0-9]+[_.-])*",
-        r"(?:password|passwd|pwd|secret|token|secret[_-]?key|api[_-]?key|access[_-]?key|private[_-]?key)$",
+        // OCR can drop the "_" ("DBPASSWORD"), and some names have none ("clientSecret").
+        r"(?:[a-z0-9]*(?:password|passwd|secret)|pwd|token|secret[_-]?key|api[_-]?key|access[_-]?key|private[_-]?key)$",
     ))
     .unwrap()
 });
@@ -1063,6 +1064,8 @@ mod tests {
             (&["password", "=", "hunter2"], 2),
             (&["password", "=hunter2"], 1),
             (&["DB_PASSWORD=Tr0ub4dor&3"], 0),
+            (&["DBPASSWORD=Tr0ub4dor&3"], 0), // the "_" lost by OCR
+            (&["clientSecret:", "abc123"], 1),
             (&["DB_PASSWORD:", "Tr0ub4dor&3"], 1),
             (&["\"secret\":", "\"abc123\","], 1),
             (&["\"secret\":\"abc123\","], 0),
