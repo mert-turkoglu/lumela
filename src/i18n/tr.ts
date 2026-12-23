@@ -182,7 +182,7 @@ export const tr: Dict = {
     ocrLanguage: "Tanıma dili",
     ocrSystem: "Sistem dilleri",
     autoRedact: "Otomatik karartma",
-    categories: { emails: "E-posta adresleri", creditCards: "Kredi kartı numaraları", ibans: "Banka hesap numaraları (IBAN)", ipAddresses: "IP adresleri", apiKeys: "API anahtarları ve token'lar", phones: "Telefon numaraları (ülke koduyla veya etiketle)" },
+    categories: { emails: "E-posta adresleri", creditCards: "Kredi kartı numaraları", ibans: "Banka hesap numaraları (IBAN)", ipAddresses: "IP adresleri", apiKeys: "API anahtarları, token'lar, özel anahtarlar ve parolalar", phones: "Telefon numaraları (ülke koduyla veya etiketle)" },
     customWords: "Özel kelimeler",
     customWordsHint: "Her satıra bir kelime ya da ifade: şirket veya müşteri adı, proje kodu, sunucu adı gibi. Büyük/küçük harf fark etmez; acme yazınca acme-prod-db de kapanır.",
     autoRedactMode: "Karartma biçimi",

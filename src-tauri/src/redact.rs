@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::ocr::{OcrResult, Word};
+use crate::ocr::{Line, OcrResult, Word};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -476,6 +476,109 @@ fn phone_hits(words: &[Word], used: &[bool]) -> Runs {
     out
 }
 
+static KEY_BEGIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)BEGIN\b[A-Z0-9 ]{0,30}PRIVATE\s+KEY").unwrap());
+static KEY_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bEND\b[A-Z0-9 ]{0,30}PRIVATE\s+KEY").unwrap());
+
+/// The lines of a private key between its `-----BEGIN … PRIVATE KEY-----` and `-----END … PRIVATE KEY-----`
+/// lines, which stay visible. Every word of those lines belongs to the key, whatever OCR made of it, so
+/// they are covered whole instead of word by word. A key whose END line is outside the capture goes on to
+/// the end of the OCR result.
+fn private_key_lines(lines: &[Line]) -> Vec<usize> {
+    let text: Vec<String> = lines.iter().map(|l| l.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ")).collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if KEY_BEGIN.is_match(&text[i]) && !KEY_END.is_match(&text[i]) {
+            let end = (i + 1..lines.len()).find(|&j| KEY_END.is_match(&text[j])).unwrap_or(lines.len());
+            out.extend(i + 1..end);
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Names that say the value after them is a secret: a password, secret, token or key, with any prefix
+/// ("DB_PASSWORD", "client-secret", "X-API-Key") and in any case.
+static SECRET_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)^(?:[a-z0-9]+[_.-])*",
+        r"(?:password|passwd|pwd|secret|token|secret[_-]?key|api[_-]?key|access[_-]?key|private[_-]?key)$",
+    ))
+    .unwrap()
+});
+
+/// Whether a value after a label is worth a box: not empty, not a row of mask characters ("********",
+/// "••••"), and not a placeholder ("null", "<token>", "${DB_PASSWORD}").
+fn secret_value_ok(value: &str) -> bool {
+    let v = value.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | ',' | ';'));
+    let lower = v.to_lowercase();
+    let wrapped = [("<", ">"), ("[", "]"), ("{", "}"), ("${", "}"), ("%", "%")].iter().any(|(a, b)| lower.starts_with(a) && lower.ends_with(b));
+    v.chars().any(char::is_alphanumeric)
+        && !wrapped
+        && !lower.starts_with('$')
+        && !matches!(lower.as_str(), "null" | "none" | "nil" | "undefined" | "true" | "false" | "redacted")
+}
+
+/// Values after a label such as `password:` or `DB_PASSWORD=`, with the label and the `:` or `=` left out
+/// of the box: the index of the word holding the value and the x where the value starts. The value is in the
+/// same word ("DB_PASSWORD=x", `"secret":"x"`) or in the next one ("password: x", "password = x"). A label
+/// needs its `:` or `=`, so "Forgot password?" is not one, and a value far from its label is not its value.
+fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<(usize, f32)> {
+    // The value that starts `skip` characters into word `j`, or at the start of word `j` after a separator.
+    let value_at = |j: usize, skip: usize| -> Option<(usize, f32)> {
+        let w = words.get(j)?;
+        let value: String = w.text.chars().skip(skip).collect();
+        if used[j] || !secret_value_ok(&value) {
+            return None;
+        }
+        let n = w.text.chars().count().max(1) as f32;
+        // Half a character of margin, so a value that starts a little early in the box is still covered.
+        Some((j, if skip == 0 { w.x } else { (w.x + w.w * skip as f32 / n - 0.5 * w.w / n).max(w.x) }))
+    };
+    let near = |a: usize, b: usize| words[b].x - (words[a].x + words[a].w) <= 3.0 * words[a].h.max(words[b].h);
+    let mut out = Vec::new();
+    for (k, w) in words.iter().enumerate() {
+        if used[k] {
+            continue;
+        }
+        let (label, rest) = match w.text.find([':', '=']) {
+            Some(i) => (&w.text[..i], Some(i)),
+            None => (w.text.as_str(), None),
+        };
+        if !SECRET_LABEL.is_match(label.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '[' | ']' | '(' | ')'))) {
+            continue;
+        }
+        let is_sep = |c: char| matches!(c, ':' | '=' | '>');
+        let found = match rest {
+            // "label:value", "label:" and then the value as the next word
+            Some(i) => {
+                let after = &w.text[i..];
+                let value_start = w.text[..i].chars().count() + after.chars().take_while(|&c| is_sep(c)).count();
+                if after.trim_start_matches(is_sep).is_empty() {
+                    (k + 1 < words.len() && near(k, k + 1)).then(|| value_at(k + 1, 0)).flatten()
+                } else {
+                    value_at(k, value_start)
+                }
+            }
+            // "label" and then a word of its own, or one that starts with the separator
+            None if k + 1 < words.len() && near(k, k + 1) && words[k + 1].text.starts_with(is_sep) => {
+                let sep = &words[k + 1].text;
+                let skip = sep.chars().take_while(|&c| is_sep(c)).count();
+                if sep.chars().count() == skip {
+                    (k + 2 < words.len() && near(k + 1, k + 2)).then(|| value_at(k + 2, 0)).flatten()
+                } else {
+                    value_at(k + 1, skip)
+                }
+            }
+            None => None,
+        };
+        out.extend(found);
+    }
+    out
+}
+
 /// The custom word list as words, cleaned like the OCR words ("Acme Corp." is `["acme", "corp"]`),
 /// longer phrases first, so "Acme Corp" is one box rather than "Acme" and "Corp" apart.
 fn custom_entries(words: &[String]) -> Vec<Vec<String>> {
@@ -583,7 +686,19 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
     // Per line, which words are already covered by any hit.
     let mut used_lines: Vec<Vec<bool>> = ocr.lines.iter().map(|l| vec![false; l.words.len()]).collect();
 
-    // IBANs first, also across lines: their digit groups could otherwise pass as a card number.
+    // Private keys first: every line of their body is part of the key, however it looks.
+    let mut key_block = vec![false; ocr.lines.len()];
+    if cats.api_keys {
+        for i in private_key_lines(&ocr.lines) {
+            key_block[i] = true;
+            let n = ocr.lines[i].words.len();
+            if n > 0 {
+                cover(&mut hits, &mut used_lines[i], &ocr.lines[i].words, Category::ApiKey, std::iter::once(0..=n - 1));
+            }
+        }
+    }
+
+    // IBANs next, also across lines: their digit groups could otherwise pass as a card number.
     if cats.ibans {
         for (line, used) in ocr.lines.iter().zip(used_lines.iter_mut()) {
             let runs = iban_hits(&line.words, used);
@@ -635,6 +750,14 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
                 hits.push(hit(c, &idx.iter().map(|&j| &line.words[j]).collect::<Vec<_>>()));
             }
         }
+        // Values after "password:" and the like, last of these so that what another category found stays.
+        if cats.api_keys {
+            for (k, x0) in labelled_secret_hits(&line.words, used) {
+                let w = &line.words[k];
+                used[k] = true;
+                hits.push(Hit { category: Category::ApiKey, x: x0, y: w.y, w: w.x + w.w - x0, h: w.h });
+            }
+        }
         if cats.phones {
             let runs = phone_hits(&line.words, used);
             cover(&mut hits, used, &line.words, Category::Phone, runs);
@@ -652,7 +775,7 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
             let (Some(a), Some(b)) = (la.last(), lb.first()) else { continue };
             let ai = la.len() - 1;
             let tail = token(&a.text);
-            if key_words[i + 1][0] || !wraps_onto(a, b) || !tokenish(tail) || !tokenish(&b.text) || !looks_random(&b.text) {
+            if key_block[i] || key_block[i + 1] || key_words[i + 1][0] || !wraps_onto(a, b) || !tokenish(tail) || !tokenish(&b.text) || !looks_random(&b.text) {
                 continue;
             }
             let a_is_key = key_words[i][ai];
@@ -693,6 +816,210 @@ mod tests {
 
     fn cats_found(words: &[&str]) -> Vec<Category> {
         detect(&OcrResult { lines: vec![line(words)] }, Categories::default()).into_iter().map(|h| h.category).collect()
+    }
+
+
+    /// Lines one under the other, so each has its own y.
+    fn stacked(lines: &[&[&str]]) -> OcrResult {
+        let lines = lines
+            .iter()
+            .enumerate()
+            .map(|(i, words)| {
+                let mut l = line(words);
+                l.words.iter_mut().for_each(|w| w.y += 40.0 * i as f32);
+                l
+            })
+            .collect();
+        OcrResult { lines }
+    }
+
+    fn word_covered(hits: &[Hit], w: &Word) -> bool {
+        hits.iter().any(|h| covers(h, w))
+    }
+
+    fn line_covered(hits: &[Hit], l: &Line) -> bool {
+        !l.words.is_empty() && l.words.iter().all(|w| word_covered(hits, w))
+    }
+
+    fn line_untouched(hits: &[Hit], l: &Line) -> bool {
+        l.words.iter().all(|w| !hits.iter().any(|h| h.y < w.y + w.h && h.y + h.h > w.y && h.x < w.x + w.w && h.x + h.w > w.x))
+    }
+
+    #[test]
+    fn private_key_body_is_covered_between_begin_and_end() {
+        let ocr = stacked(&[
+            &["$", "cat", "id_demo"],
+            &["-----BEGIN", "OPENSSH", "PRIVATE", "KEY-----"],
+            &["ZmFrZS1rZXktZm9yLWx1bWVsYS10ZXN0cy1vbmx5LW5vdC1h"],
+            &["dGhpcy1pcy1mYWtl", "AAAA", "ZGVtbw"], // split into words
+            &["b3Bl|nNzaC1r#Zrt", "l1I0O", "x"],   // OCR noise: nothing here looks like a key
+            &["Zm9v=="],                           // a short last line
+            &["-----END", "OPENSSH", "PRIVATE", "KEY-----"],
+            &["$"],
+        ]);
+        let hits = detect(&ocr, Categories::default());
+        for i in [2, 3, 4, 5] {
+            assert!(line_covered(&hits, &ocr.lines[i]), "line {i} not covered: {hits:?}");
+        }
+        // The BEGIN and END lines and everything around the key stay as they are.
+        for i in [0, 1, 6, 7] {
+            assert!(line_untouched(&hits, &ocr.lines[i]), "line {i} covered: {hits:?}");
+        }
+        assert!(hits.len() == 4 && hits.iter().all(|h| h.category == Category::ApiKey), "{hits:?}");
+    }
+
+    #[test]
+    fn private_key_whose_end_line_is_outside_the_capture_is_covered_to_the_end() {
+        let ocr = stacked(&[
+            &["Key:"],
+            &["-----BEGIN", "RSA", "PRIVATE", "KEY-----"],
+            &["ZmFrZS1rZXktZm9y", "ZGVtbw"],
+            &["x1"],
+        ]);
+        let hits = detect(&ocr, Categories::default());
+        assert!(line_covered(&hits, &ocr.lines[2]) && line_covered(&hits, &ocr.lines[3]), "{hits:?}");
+        assert!(line_untouched(&hits, &ocr.lines[0]) && line_untouched(&hits, &ocr.lines[1]), "{hits:?}");
+    }
+
+    #[test]
+    fn two_private_keys_and_the_text_between_them() {
+        let ocr = stacked(&[
+            &["-----BEGIN", "PRIVATE", "KEY-----"],
+            &["ZmFrZS1h"],
+            &["-----END", "PRIVATE", "KEY-----"],
+            &["a", "note", "between"],
+            &["-----BEGIN", "ENCRYPTED", "PRIVATE", "KEY-----"],
+            &["ZmFrZS1i"],
+            &["-----END", "ENCRYPTED", "PRIVATE", "KEY-----"],
+        ]);
+        let hits = detect(&ocr, Categories::default());
+        assert!(line_covered(&hits, &ocr.lines[1]) && line_covered(&hits, &ocr.lines[5]), "{hits:?}");
+        for i in [0, 2, 3, 4, 6] {
+            assert!(line_untouched(&hits, &ocr.lines[i]), "line {i} covered: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn only_private_keys_cover_a_block() {
+        for kind in [&["PUBLIC", "KEY-----"][..], &["CERTIFICATE-----"], &["SSH2", "PUBLIC", "KEY-----"]] {
+            let mut begin = vec!["-----BEGIN"];
+            begin.extend_from_slice(kind);
+            let ocr = stacked(&[&begin, &["QUJDREVG"], &["-----END", "CERTIFICATE-----"]]);
+            assert!(detect(&ocr, Categories::default()).is_empty(), "{kind:?}");
+        }
+        // A short base64 line on its own is not a key.
+        assert!(cats_found(&["ZmFrZS1h"]).is_empty());
+    }
+
+    #[test]
+    fn private_key_blocks_follow_the_api_key_switch() {
+        let ocr = stacked(&[&["-----BEGIN", "PRIVATE", "KEY-----"], &["ZmFrZS1h"], &["-----END", "PRIVATE", "KEY-----"]]);
+        assert!(detect(&ocr, Categories { api_keys: false, ..Default::default() }).is_empty());
+    }
+
+    #[test]
+    fn a_key_line_is_not_joined_to_the_end_line_as_a_wrapped_key() {
+        // The last body line and "-----END" could pass for a key split over two lines; they are not.
+        let ocr = stacked(&[
+            &["-----BEGIN", "PRIVATE", "KEY-----"],
+            &["aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5oQ7sU9wY1"],
+            &["-----END", "PRIVATE", "KEY-----"],
+        ]);
+        let hits = detect(&ocr, Categories::default());
+        assert!(hits.len() == 1 && line_covered(&hits, &ocr.lines[1]) && line_untouched(&hits, &ocr.lines[2]), "{hits:?}");
+    }
+
+    /// The boxes for one line of words, and that line.
+    fn secret_hits(words: &[&str]) -> (Line, Vec<Hit>) {
+        let l = line(words);
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+        (l, hits)
+    }
+
+    #[test]
+    fn the_value_after_a_label_is_covered_and_the_label_is_not() {
+        // (the words, the index of the word the value is in)
+        for (words, value) in [
+            (&["password:", "hunter2"][..], 1),
+            (&["Password", ":", "hunter2"], 2),
+            (&["password", "=", "hunter2"], 2),
+            (&["password", "=hunter2"], 1),
+            (&["DB_PASSWORD=Tr0ub4dor&3"], 0),
+            (&["DB_PASSWORD:", "Tr0ub4dor&3"], 1),
+            (&["\"secret\":", "\"abc123\","], 1),
+            (&["\"secret\":\"abc123\","], 0),
+            (&["client-secret:", "abc123"], 1),
+            (&["X-API-Key:", "abc123"], 1),
+            (&["api_key", "=", "'abc123'"], 2),
+            (&["APIKEY=abc123"], 0),
+            (&["access_key:", "abc123"], 1),
+            (&["SECRET_KEY=abc123"], 0),
+            (&["pwd=abc123"], 0),
+            (&["passwd:", "abc123"], 1),
+            (&["refresh_token:", "abc123"], 1),
+        ] {
+            let (l, hits) = secret_hits(words);
+            assert!(hits.len() == 1 && hits[0].category == Category::ApiKey, "{words:?}: {hits:?}");
+            let v = &l.words[value];
+            assert!((hits[0].x + hits[0].w - (v.x + v.w)).abs() < 0.5 && hits[0].x >= v.x - 0.5, "{words:?}: the box does not end the value: {hits:?}");
+            // The label stays visible: in words of its own, and in the same word apart from a margin of half a character.
+            for (i, w) in l.words.iter().enumerate().filter(|(i, _)| *i < value) {
+                assert!(!word_covered(&hits, w), "{words:?}: label word {i} covered: {hits:?}");
+            }
+            if words[value].contains(['=', ':']) && !words[value].starts_with(['=', ':']) {
+                let sep = words[value].find(['=', ':']).unwrap();
+                let char_w = v.w / words[value].chars().count() as f32;
+                assert!(hits[0].x >= v.x + sep as f32 * char_w - char_w, "{words:?}: the box starts too early: {hits:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_label_without_a_real_value_is_not_covered() {
+        for words in [
+            &["password:"][..],
+            &["Enter", "your", "password:"],
+            &["password:", "********"],
+            &["Password", ":", "••••••"],
+            &["password:", "\"\""],
+            &["password:", "null"],
+            &["token:", "<token>"],
+            &["password:", "${DB_PASSWORD}"],
+            &["secret:", "[REDACTED]"],
+            &["password:", "true"],
+            // Not labels: no ":" or "=", or more than a label and a prefix.
+            &["Forgot", "password?"],
+            &["Change", "password"],
+            &["Password", "reset", "link"],
+            &["token", "ring", "network"],
+            &["password_min_length:", "8"],
+            &["secrets:", "abc123"],
+            &["passwords", "=", "abc123"],
+            &["http://example.com/password", "abc123"],
+        ] {
+            let (_, hits) = secret_hits(words);
+            assert!(hits.is_empty(), "{words:?}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn a_value_far_from_its_label_is_not_its_value() {
+        let mut l = line(&["password:", "hunter2"]);
+        l.words[1].x += 400.0;
+        assert!(detect(&OcrResult { lines: vec![l] }, Categories::default()).is_empty());
+    }
+
+    #[test]
+    fn what_another_category_found_after_a_label_stays_that_category() {
+        assert_eq!(cats_found(&["password:", "jane@example.com"]), vec![Category::Email]);
+        assert_eq!(cats_found(&["token=ghp_1234567890abcdefghijABCDEFGHIJ"]), vec![Category::ApiKey]);
+        assert_eq!(cats_found(&["API_KEY:", "sk-live-9fJ2kLm8QpRt5vXz1aBc"]), vec![Category::ApiKey]);
+    }
+
+    #[test]
+    fn labelled_values_follow_the_api_key_switch() {
+        let l = line(&["password:", "hunter2"]);
+        assert!(detect(&OcrResult { lines: vec![l] }, Categories { api_keys: false, ..Default::default() }).is_empty());
     }
 
     #[test]

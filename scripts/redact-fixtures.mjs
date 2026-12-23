@@ -124,6 +124,45 @@ const cases = [
     ], { size: 15 }),
   },
   {
+    file: "private-key-terminal.png",
+    about: "A terminal showing a made-up private key: every body line is covered, the BEGIN and END lines are not",
+    // Obviously fake: each line is base64 of a sentence saying so. The header is built in pieces so the source
+    // never holds a whole PEM block.
+    html: (() => {
+      const fake = (i) => Buffer.from(`lumela fake demo key, line ${i}: this is not a real key and opens nothing`).toString("base64");
+      const begin = ["-----BEGIN OPENSSH", "PRIVATE KEY-----"].join(" ");
+      const end = ["-----END OPENSSH", "PRIVATE KEY-----"].join(" ");
+      return `<body style="margin:0;background:#0c0c0c">
+      <pre style="font:14px/1.6 ${MONO_FONT};color:#cccccc;padding:16px 20px;margin:0;width:860px">` + [
+        `<span style="color:#16c60c">user@demo</span>:<span style="color:#3b78ff">~</span>$ cat ~/.ssh/id_demo`,
+        D(begin),
+        ...[1, 2, 3, 4].map((i) => S("api-key", fake(i))),
+        S("api-key", Buffer.from("end").toString("base64")),
+        D(end),
+        `<span style="color:#16c60c">user@demo</span>:<span style="color:#3b78ff">~</span>$`,
+      ].join("\n") + `</pre></body>`;
+    })(),
+  },
+  {
+    file: "env-passwords.png",
+    about: "A .env file and a YAML snippet: the values after password and secret labels are covered, the labels and unrelated settings are not",
+    html: `<body style="margin:0;background:#fafafa">
+      <pre style="font:14px/1.6 ${MONO_FONT};color:#24292f;padding:16px 20px;margin:0;width:720px">` + [
+        `# .env (made-up values)`,
+        `DB_HOST=localhost`,
+        `DB_PASSWORD=${S("api-key", "fake-password-123")}`,
+        `SECRET_KEY=${S("api-key", "not-a-real-secret-42")}`,
+        `PASSWORD_MIN_LENGTH=${D("8")}`,
+        ``,
+        `# config.yml`,
+        `database:`,
+        `  user: demo`,
+        `  password: ${S("api-key", "hunter2-fake")}`,
+        `  client_secret: ${S("api-key", "fake-client-secret")}`,
+        `  admin_password: ${D("********")}`,
+      ].join("\n") + `</pre></body>`,
+  },
+  {
     file: "wrapped.png",
     about: "A narrow column where an IBAN and a key wrap onto the next line",
     html: `<body style="margin:0;background:#fff">
