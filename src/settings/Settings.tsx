@@ -172,7 +172,7 @@ function Updates() {
 }
 
 const REDACT_MODES: RedactMode[] = ["solid", "pixelate", "blur"];
-const CATEGORIES: Exclude<keyof RedactCategories, "customWords">[] = ["emails", "creditCards", "ibans", "ipAddresses", "apiKeys", "phones"];
+const CATEGORIES: Exclude<keyof RedactCategories, "customWords">[] = ["emails", "creditCards", "ibans", "nationalIds", "ipAddresses", "apiKeys", "phones"];
 
 function Ocr() {
   const t = useT();

@@ -421,7 +421,7 @@
   },
   {
     "file": "contact-card.png",
-    "about": "A contact card: phone numbers with a country code or a label, including long groups after the code, beside dates, an order number, prices, a version and a score that are not phone numbers",
+    "about": "A contact card: phone numbers with a country code or a label, including long groups after the code, and a national ID number, beside dates, an order number, a tracking number, prices, a version and a score that are not secrets",
     "secrets": [
       {
         "category": "phone",
@@ -494,15 +494,38 @@
             17
           ]
         ]
+      },
+      {
+        "category": "national-id",
+        "text": "10000000146",
+        "rects": [
+          [
+            125,
+            254,
+            92,
+            17
+          ]
+        ]
       }
     ],
     "decoys": [
+      {
+        "text": "12345678901",
+        "rects": [
+          [
+            87,
+            287,
+            92,
+            17
+          ]
+        ]
+      },
       {
         "text": "+3 1234 5678",
         "rects": [
           [
             70,
-            254,
+            320,
             92,
             17
           ]
@@ -513,7 +536,7 @@
         "rects": [
           [
             69,
-            287,
+            353,
             75,
             17
           ]
@@ -524,7 +547,7 @@
         "rects": [
           [
             62,
-            320,
+            386,
             78,
             17
           ]
@@ -535,7 +558,7 @@
         "rects": [
           [
             58,
-            353,
+            419,
             75,
             17
           ]
@@ -546,7 +569,7 @@
         "rects": [
           [
             63,
-            386,
+            452,
             93,
             17
           ]
@@ -557,7 +580,7 @@
         "rects": [
           [
             80,
-            419,
+            485,
             42,
             17
           ]

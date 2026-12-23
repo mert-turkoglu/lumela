@@ -1,4 +1,5 @@
-//! Finds sensitive text (emails, card numbers, IBANs, IP addresses, API keys, phone numbers, and the
+//! Finds sensitive text (emails, card numbers, IBANs, national ID numbers, IP addresses, API keys, phone
+//! numbers, and the
 //! person's own words such as company or customer names) in OCR output and returns the boxes to cover.
 
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -16,6 +17,7 @@ pub enum Category {
     Email,
     CreditCard,
     Iban,
+    NationalId,
     IpAddress,
     ApiKey,
     Phone,
@@ -30,6 +32,9 @@ pub struct Categories {
     /// Missing in settings saved before IBANs were detected.
     #[serde(default = "enabled")]
     pub ibans: bool,
+    /// Turkish identity numbers (T.C. Kimlik No). Missing in settings saved before they were detected.
+    #[serde(default = "enabled")]
+    pub national_ids: bool,
     pub ip_addresses: bool,
     pub api_keys: bool,
     /// Phone numbers, found only with a country code or a label such as "Phone:". Off unless asked for,
@@ -44,7 +49,16 @@ pub struct Categories {
 
 impl Default for Categories {
     fn default() -> Self {
-        Self { emails: true, credit_cards: true, ibans: true, ip_addresses: true, api_keys: true, phones: false, custom_words: Vec::new() }
+        Self {
+            emails: true,
+            credit_cards: true,
+            ibans: true,
+            national_ids: true,
+            ip_addresses: true,
+            api_keys: true,
+            phones: false,
+            custom_words: Vec::new(),
+        }
     }
 }
 
@@ -270,6 +284,35 @@ fn iban_hits(words: &[Word], used: &[bool]) -> Runs {
         },
         |t| (!t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric())).then(|| number_group(t).to_ascii_uppercase()),
         iban_valid,
+    )
+}
+
+/// Turkish identity number (T.C. Kimlik No): 11 digits, the first not 0. The 10th digit is
+/// `((d1 + d3 + d5 + d7 + d9) * 7 - (d2 + d4 + d6 + d8)) mod 10` and the 11th is the sum of the first ten
+/// digits mod 10, so about one in a hundred random 11-digit numbers passes.
+pub fn national_id_tr(digits: &str) -> bool {
+    let Some(d) = digits.chars().map(|c| c.to_digit(10)).collect::<Option<Vec<u32>>>() else { return false };
+    if d.len() != 11 || d[0] == 0 {
+        return false;
+    }
+    let odd = (d[0] + d[2] + d[4] + d[6] + d[8]) as i32;
+    let even = (d[1] + d[3] + d[5] + d[7]) as i32;
+    d[9] as i32 == (odd * 7 - even).rem_euclid(10) && d[10] == d[..10].iter().sum::<u32>() % 10
+}
+
+/// National ID numbers are written in one word or in groups ("100 000 001 46"): runs of digit-only words
+/// that make exactly 11 digits and pass the check. Longer runs are other numbers and are left alone.
+fn national_id_hits(words: &[Word], used: &[bool]) -> Runs {
+    grouped_runs(
+        words,
+        used,
+        11,
+        |_| true,
+        |t| {
+            let t = number_group(t);
+            (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit())).then(|| t.into_owned())
+        },
+        national_id_tr,
     )
 }
 
@@ -600,6 +643,11 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
 
     for (line, used) in ocr.lines.iter().zip(used_lines.iter_mut()) {
         let mut keys = vec![false; line.words.len()];
+        // National IDs before cards: both are runs of digit groups, and a word taken here can't join a card.
+        if cats.national_ids {
+            let runs = national_id_hits(&line.words, used);
+            cover(&mut hits, used, &line.words, Category::NationalId, runs);
+        }
         if cats.credit_cards {
             let runs = card_hits(&line.words, used);
             cover(&mut hits, used, &line.words, Category::CreditCard, runs);
@@ -746,6 +794,78 @@ mod tests {
         // The digits after a wrong check may still pass as a card number; just not as an IBAN.
         assert!(!cats_found(&["DE89", "3704", "0044", "0532", "0130", "01"]).contains(&Category::Iban));
         assert!(cats_found(&["Order", "AB12", "3456"]).is_empty());
+    }
+
+    #[test]
+    fn national_id_tr_check() {
+        // Made-up numbers that pass the check (10000000146 is the usual test value), never a real person's.
+        for id in ["10000000146", "12345678950", "13579135790", "27182818254", "31415926562", "42424242420"] {
+            assert!(national_id_tr(id), "{id}");
+        }
+        for id in [
+            "10000000147", // wrong 11th digit
+            "10000000156", // wrong 10th digit
+            "13579135756", // 10th digit without taking the even-position digits off, 11th digit to match
+            "27182818265",
+            "05321234567", // starts with 0, like a Turkish mobile number written with its 0
+            "00000000000",
+            "12345678901",
+            "1000000014",   // too short
+            "100000001466", // too long
+            "1000000014a",
+            "",
+        ] {
+            assert!(!national_id_tr(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn national_id_is_found_whole_or_in_groups() {
+        // (the words, how many of them at the end are the number)
+        for (words, digit_words) in [
+            (&["T.C.", "Kimlik", "No:", "10000000146"][..], 1),
+            (&["10000000146."][..], 1),
+            (&["Kimlik", "100", "000", "001", "46"][..], 4), // OCR may split the digits
+            (&["No", "1000", "0000", "146"][..], 3),
+            (&["1000000O146"][..], 1), // an O read for a 0
+        ] {
+            let l = line(words);
+            let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+            assert!(hits.len() == 1 && hits[0].category == Category::NationalId, "{words:?}: {hits:?}");
+            // The label stays visible: only the digits are covered.
+            let (label, digits) = l.words.split_at(l.words.len() - digit_words);
+            assert!(digits.iter().all(|w| covers(&hits[0], w)), "{words:?} not covered: {hits:?}");
+            assert!(label.iter().all(|w| !covers(&hits[0], w)), "{words:?}: label covered: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn eleven_digits_that_fail_the_check_are_not_national_ids() {
+        for words in [
+            &["Order", "12345678901"][..],
+            &["Ref", "11111111111"],
+            &["Phone", "05321234567"], // the number with its leading 0
+            &["Order", "123", "456", "789", "01"],
+            &["123456789501"], // 12 digits: the first 11 pass, but this is another number
+        ] {
+            assert!(cats_found(words).is_empty(), "{words:?}: {:?}", cats_found(words));
+        }
+        // A valid number followed by more digits: only the 11 digits are covered.
+        let l = line(&["10000000146", "12"]);
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+        assert!(hits.len() == 1 && covers(&hits[0], &l.words[0]) && !covers(&hits[0], &l.words[1]), "{hits:?}");
+    }
+
+    #[test]
+    fn national_id_and_card_on_one_line_are_found_apart() {
+        let words = ["TC", "10000000146", "Card", "4111", "1111", "1111", "1111"];
+        assert_eq!(cats_found(&words), vec![Category::NationalId, Category::CreditCard]);
+    }
+
+    #[test]
+    fn national_ids_can_be_turned_off() {
+        let cats = Categories { national_ids: false, ..Default::default() };
+        assert!(detect(&OcrResult { lines: vec![line(&["10000000146"])] }, cats).is_empty());
     }
 
     #[test]
@@ -1235,6 +1355,7 @@ mod tests {
             serde_json::from_str(r#"{"emails":true,"creditCards":false,"ipAddresses":true,"apiKeys":true}"#).unwrap();
         assert!(cats.custom_words.is_empty());
         assert!(cats.ibans);
+        assert!(cats.national_ids);
         assert!(!cats.credit_cards);
         // Phone numbers stay off for settings saved before they were detected.
         assert!(!cats.phones);
