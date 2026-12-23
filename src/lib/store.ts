@@ -2,13 +2,16 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { ArrowStyle, PenMode, RedactMode, ShapeKind } from "./annotations";
 import { BeautifySettings, DEFAULT_SETTINGS } from "./beautify";
-import type { ExportFormat, RedactCategories } from "./ipc";
+import type { RedactCategories } from "./ipc";
+import { clampQuality, DEFAULT_QUALITY, ExportFormat, isExportFormat } from "./exportFormat";
 
 export interface AppPrefs {
   saveDir: string; // empty = Pictures/Lumela
   fileNameTemplate: string;
   closeAfterCopy: boolean;
   format: ExportFormat;
+  /** JPEG and WebP quality, 50–100. */
+  quality: number;
   /** OCR language tag; empty = system languages. */
   ocrLanguage: string;
   autoRedact: RedactCategories;
@@ -33,6 +36,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   fileNameTemplate: "Lumela {date} at {time}",
   closeAfterCopy: false,
   format: "png",
+  quality: DEFAULT_QUALITY,
   ocrLanguage: "",
   autoRedact: { emails: true, creditCards: true, ibans: true, nationalIds: true, ipAddresses: true, apiKeys: true, phones: false, customWords: [] },
   autoRedactMode: "solid",
@@ -114,12 +118,15 @@ interface Store {
  */
 export function mergeSaved(persisted: unknown, current: Store): Store {
   const p = (persisted ?? {}) as Partial<Store>;
+  const prefs = { ...current.prefs, ...p.prefs };
   return {
     ...current,
     beautify: { ...current.beautify, ...p.beautify },
     prefs: {
-      ...current.prefs,
-      ...p.prefs,
+      ...prefs,
+      // A format or quality this version does not know (e.g. saved by a newer one) falls back.
+      format: isExportFormat(prefs.format) ? prefs.format : current.prefs.format,
+      quality: p.prefs?.quality === undefined ? current.prefs.quality : clampQuality(p.prefs.quality),
       autoRedact: { ...current.prefs.autoRedact, ...p.prefs?.autoRedact },
       watermark: { ...current.prefs.watermark, ...p.prefs?.watermark },
     },

@@ -195,6 +195,8 @@ export const tr: Dict = {
     install: (v) => `${v} sürümünü yükle`,
     downloading: "İndiriliyor…",
     format: "Biçim",
+    quality: "Kalite",
+    qualityHint: "JPEG ve WebP için. Düşük değer daha küçük dosya verir; varsayılan 92.",
     fileName: "Dosya adı şablonu — {date} ve {time} kullanılabilir",
     saveFolder: "Kayıt klasörü",
     hideAfterCopy: "Kopyaladıktan sonra editörü gizle",

@@ -194,6 +194,8 @@ export const en = {
     install: (v: string) => `Install ${v}`,
     downloading: "Downloading…",
     format: "Format",
+    quality: "Quality",
+    qualityHint: "For JPEG and WebP. Lower makes smaller files; 92 is the default.",
     fileName: "File name template — {date} and {time} are available",
     saveFolder: "Save folder",
     hideAfterCopy: "Hide the editor after copying",

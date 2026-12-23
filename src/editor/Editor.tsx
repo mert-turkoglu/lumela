@@ -36,6 +36,7 @@ import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { tempDir, join } from "@tauri-apps/api/path";
 import { canSelfUpdate, checkForUpdate, installUpdate, oncePerVersion, UPDATE_CHECK_INTERVAL_MS } from "../lib/updates";
 import { useStore } from "../lib/store";
+import { extFor, resolveSavePath, saveFilters } from "../lib/exportFormat";
 import AnnotationLayer, { Tool } from "./AnnotationLayer";
 import Panel from "./Panel";
 import TextEditor from "./TextEditor";
@@ -518,7 +519,9 @@ export default function Editor() {
   const compress = () => prefs.compressPng && !altDown.current;
 
   const quickSave = () => source && run(async () => {
-    const path = await saveCanvas(renderFull(), { dir: prefs.saveDir, template: prefs.fileNameTemplate, format: prefs.format, compress: compress() });
+    const path = await saveCanvas(renderFull(), {
+      dir: prefs.saveDir, template: prefs.fileNameTemplate, format: prefs.format, quality: prefs.quality, compress: compress(),
+    });
     notify(t.toast.saved(path));
   });
 
@@ -526,7 +529,7 @@ export default function Editor() {
   const dragOut = () => source && run(async () => {
     const full = renderFull();
     const dir = await join(await tempDir(), "lumela-drag");
-    const path = await saveCanvas(full, { dir, template: prefs.fileNameTemplate, format: prefs.format, compress: compress() });
+    const path = await saveCanvas(full, { dir, template: prefs.fileNameTemplate, format: prefs.format, quality: prefs.quality, compress: compress() });
     const icon = document.createElement("canvas");
     const s = 160 / Math.max(full.width, full.height);
     icon.width = Math.round(full.width * s); icon.height = Math.round(full.height * s);
@@ -536,13 +539,10 @@ export default function Editor() {
   });
 
   const saveAs = () => source && run(async () => {
-    const path = await save({
-      filters: [prefs.format === "png" ? { name: "PNG", extensions: ["png"] } : { name: "JPEG", extensions: ["jpg", "jpeg"] }],
-      defaultPath: `screenshot.${prefs.format === "png" ? "png" : "jpg"}`,
-    });
-    if (!path) return;
-    const format = /\.jpe?g$/i.test(path) ? "jpeg" : "png";
-    await saveCanvas(renderFull(), { path, format, compress: compress() });
+    const chosen = await save({ filters: saveFilters(prefs.format), defaultPath: `screenshot.${extFor(prefs.format)}` });
+    if (!chosen) return;
+    const { path, format } = resolveSavePath(chosen, prefs.format);
+    await saveCanvas(renderFull(), { path, format, quality: prefs.quality, compress: compress() });
     notify(t.toast.saved(path));
   });
 

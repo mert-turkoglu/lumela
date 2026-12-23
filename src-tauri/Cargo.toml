@@ -39,6 +39,7 @@ oxipng = { version = "10.2.1", default-features = false, features = ["parallel",
 tauri-plugin-drag = "2.1.1"
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
+webp = { version = "0.3", default-features = false }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

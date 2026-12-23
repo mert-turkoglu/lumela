@@ -11,7 +11,8 @@ import { historyLimitOptions } from "../lib/historyLimit";
 import type { RedactMode } from "../lib/annotations";
 import { AppPrefs, useStore } from "../lib/store";
 import { checkForUpdate, installUpdate } from "../lib/updates";
-import { Toggle } from "../ui/controls";
+import { Slider, Toggle } from "../ui/controls";
+import { clampQuality, EXPORT_FORMATS, ExportFormat, labelFor, MAX_QUALITY, MIN_QUALITY, usesQuality } from "../lib/exportFormat";
 
 type Tab = "general" | "shortcuts" | "export" | "watermark" | "ocr";
 const TAB_IDS: Tab[] = ["general", "shortcuts", "export", "watermark", "ocr"];
@@ -131,11 +132,19 @@ function Export() {
     <>
       <label className="field">
         <span>{t.settings.format}</span>
-        <select value={prefs.format} onChange={(e) => setPrefs({ format: e.target.value as "png" | "jpeg" })}>
-          <option value="png">PNG</option>
-          <option value="jpeg">JPEG</option>
+        <select value={prefs.format} onChange={(e) => setPrefs({ format: e.target.value as ExportFormat })}>
+          {EXPORT_FORMATS.map((f) => <option key={f} value={f}>{labelFor(f)}</option>)}
         </select>
       </label>
+      {usesQuality(prefs.format) && (
+        <>
+          <Slider
+            label={t.settings.quality} value={prefs.quality} min={MIN_QUALITY} max={MAX_QUALITY}
+            onChange={(quality) => setPrefs({ quality: clampQuality(quality) })}
+          />
+          <p className="dim">{t.settings.qualityHint}</p>
+        </>
+      )}
       <label className="field">
         <span>{t.settings.fileName}</span>
         <input value={prefs.fileNameTemplate} onChange={(e) => setPrefs({ fileNameTemplate: e.target.value })} />

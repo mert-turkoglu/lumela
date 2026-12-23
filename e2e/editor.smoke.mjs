@@ -1052,6 +1052,115 @@ await pw.waitForTimeout(150);
 check("the close button closes it", pwLogs.filter((l) => l.includes("pin_close")).length === closes + 1);
 await pw.close();
 
+// Export formats: WebP and JPEG with a quality setting, through Save and Save As.
+const ex = await browser.newPage({ viewport: { width: 1500, height: 950 }, locale: "en-US" });
+ex.on("pageerror", (e) => errors.push(String(e)));
+await ex.addInitScript(() => {
+  if (!localStorage.getItem("scs.settings.v1")) {
+    localStorage.setItem("scs.settings.v1", JSON.stringify({ state: { beautify: { autoBalance: false, padding: 10, inset: 0, ratio: "auto" } }, version: 0 }));
+  }
+});
+await ex.goto(url);
+await ex.waitForSelector(".annotation-layer canvas", { timeout: 15000 });
+const setExportPrefs = (p, patch) => p.evaluate((patch) => {
+  const raw = JSON.parse(localStorage.getItem("scs.settings.v1"));
+  raw.state.prefs = { ...raw.state.prefs, ...patch };
+  localStorage.setItem("scs.settings.v1", JSON.stringify(raw));
+  window.dispatchEvent(new StorageEvent("storage", { key: "scs.settings.v1" }));
+}, patch);
+/** Saves with Ctrl+S (or Save As) and returns what reached save_bytes. */
+const exportOnce = async (p, how = "save") => {
+  await p.evaluate(() => { window.__lastExport = null; });
+  if (how === "save") await p.keyboard.press("Control+s");
+  else await p.locator("button", { hasText: "Save as" }).click();
+  await p.waitForFunction(() => window.__lastExport?.cmd === "save_bytes", null, { timeout: 5000 });
+  return p.evaluate(async () => {
+    const { bytes: raw, headers } = window.__lastExport;
+    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(Object.values(raw));
+    const ascii = (a, b) => String.fromCharCode(...bytes.subarray(a, b));
+    let size = null;
+    if (!headers.encode) {
+      const bmp = await createImageBitmap(new Blob([bytes]));
+      size = `${bmp.width}×${bmp.height}`;
+    }
+    return { length: bytes.length, riff: ascii(0, 4), webp: ascii(8, 12), jpeg: bytes[0] === 0xff && bytes[1] === 0xd8, png: ascii(1, 4) === "PNG", headers, size };
+  });
+};
+const toast = (p) => p.locator(".toast").textContent();
+
+await setExportPrefs(ex, { format: "webp", quality: 92 });
+await ex.waitForTimeout(150);
+let r = await exportOnce(ex);
+check("Save as WebP sends RIFF….WEBP bytes", r.riff === "RIFF" && r.webp === "WEBP", `${r.riff}…${r.webp}`);
+check("WebP is saved with the .webp extension", r.headers.ext === "webp", JSON.stringify(r.headers));
+check("WebP export has the full size", r.size === "1440×960", r.size);
+check("the toast names the .webp file", (await toast(ex)).endsWith("saved.webp"), await toast(ex));
+await setExportPrefs(ex, { quality: 50 });
+await ex.waitForTimeout(150);
+const webpLow = (await exportOnce(ex)).length;
+await setExportPrefs(ex, { quality: 100 });
+await ex.waitForTimeout(150);
+const webpHigh = (await exportOnce(ex)).length;
+check("WebP quality changes the file size", webpLow < webpHigh, `50 → ${webpLow} B, 100 → ${webpHigh} B`);
+
+await setExportPrefs(ex, { format: "jpeg", quality: 50 });
+await ex.waitForTimeout(150);
+r = await exportOnce(ex);
+check("JPEG export sends JPEG bytes as .jpg", r.jpeg && r.headers.ext === "jpg", JSON.stringify(r.headers));
+const jpegLow = r.length;
+await setExportPrefs(ex, { quality: 100 });
+await ex.waitForTimeout(150);
+const jpegHigh = (await exportOnce(ex)).length;
+check("JPEG quality changes the file size", jpegLow < jpegHigh, `50 → ${jpegLow} B, 100 → ${jpegHigh} B`);
+await setExportPrefs(ex, { format: "png" });
+await ex.waitForTimeout(150);
+r = await exportOnce(ex);
+check("PNG is still the default path", r.png && r.headers.ext === "png" && r.headers.compress === "1", JSON.stringify(r.headers));
+
+// Save As: the typed extension decides the format, and the dialog starts on the preferred one.
+await setExportPrefs(ex, { format: "webp", quality: 92 });
+await ex.waitForTimeout(150);
+await ex.evaluate(() => { window.__saveAsPath = "C:\\shots\\from-save-as.webp"; });
+r = await exportOnce(ex, "saveAs");
+const dialogArgs = await ex.evaluate(() => window.__saveDialog?.options);
+check("Save As offers WebP first, with a .webp default name",
+  dialogArgs?.filters?.[0]?.name === "WebP" && dialogArgs?.filters?.length === 3 && dialogArgs?.defaultPath === "screenshot.webp", JSON.stringify(dialogArgs));
+check("Save As to .webp writes WebP to that path",
+  r.riff === "RIFF" && r.webp === "WEBP" && decodeURIComponent(r.headers.path) === "C:\\shots\\from-save-as.webp", JSON.stringify(r.headers));
+await ex.evaluate(() => { window.__saveAsPath = "C:\\shots\\typed.jpg"; });
+r = await exportOnce(ex, "saveAs");
+check("Save As to .jpg writes JPEG even when WebP is preferred", r.jpeg, JSON.stringify(r.headers));
+await ex.evaluate(() => { window.__saveAsPath = "C:\\shots\\no-extension"; });
+r = await exportOnce(ex, "saveAs");
+check("Save As without an extension adds the preferred one",
+  decodeURIComponent(r.headers.path) === "C:\\shots\\no-extension.webp" && r.webp === "WEBP", JSON.stringify(r.headers));
+await ex.evaluate(() => { window.__saveAsPath = null; window.__lastExport = null; });
+await ex.locator("button", { hasText: "Save as" }).click();
+await ex.waitForTimeout(300);
+check("cancelling Save As saves nothing", await ex.evaluate(() => window.__lastExport === null));
+await ex.close();
+
+// A webview without a WebP encoder (WKWebView, WebKitGTK) returns PNG from toBlob: the pixels go to Rust instead.
+const wk = await browser.newPage({ viewport: { width: 1500, height: 950 }, locale: "en-US" });
+wk.on("pageerror", (e) => errors.push(String(e)));
+await wk.addInitScript(() => {
+  localStorage.setItem("scs.settings.v1", JSON.stringify({
+    state: { beautify: { autoBalance: false, padding: 10, inset: 0, ratio: "auto" }, prefs: { format: "webp", quality: 70 } }, version: 0,
+  }));
+  const toBlob = HTMLCanvasElement.prototype.toBlob;
+  HTMLCanvasElement.prototype.toBlob = function (cb, type, q) {
+    return toBlob.call(this, cb, type === "image/webp" ? "image/png" : type, q);
+  };
+});
+await wk.goto(url);
+await wk.waitForSelector(".annotation-layer canvas", { timeout: 15000 });
+r = await exportOnce(wk);
+check("without WebP in the webview, RGBA pixels go to Rust to encode",
+  r.headers.encode === "webp" && r.headers.width === "1440" && r.headers.height === "960" && r.length === 1440 * 960 * 4,
+  JSON.stringify({ ...r.headers, length: r.length }));
+check("the Rust fallback gets the chosen quality and extension", r.headers.quality === "70" && r.headers.ext === "webp");
+await wk.close();
+
 // macOS permission dialog: shown when access is denied, Reset clears the grant and
 // then opens System Settings.
 const pp = await browser.newPage({ viewport: { width: 1200, height: 800 }, locale: "en-US" });
@@ -1151,6 +1260,30 @@ await confirmClear.getByRole("button", { name: "Clear history" }).click();
 await sp.waitForFunction(() => document.body.textContent.includes("screenshot(s) deleted"), null, { timeout: 5000 });
 check("confirming clears the history once", clears() === 1 && (await confirmClear.count()) === 0);
 check("clearing reports how many were deleted", (await sp.getByText("1 screenshot(s) deleted").count()) === 1);
+
+// Export format: WebP is offered, and the quality slider shows for JPEG and WebP only.
+await sp.locator("nav button", { hasText: "Export" }).click();
+const formatSelect = sp.locator("label.field", { hasText: "Format" }).locator("select");
+const formatOptions = await formatSelect.locator("option").evaluateAll((os) => os.map((o) => o.textContent).join(","));
+check("export formats are PNG, JPEG and WebP", formatOptions === "PNG,JPEG,WebP", formatOptions);
+const qualitySlider = sp.locator(".slider", { has: sp.locator("span", { hasText: /^Quality$/ }) });
+check("no quality slider for PNG", (await formatSelect.inputValue()) === "png" && (await qualitySlider.count()) === 0);
+await formatSelect.selectOption("webp");
+const qualityNumber = qualitySlider.locator('input[type="number"]');
+check("WebP shows the quality slider at 92", (await qualitySlider.count()) === 1 && (await qualityNumber.inputValue()) === "92");
+await qualityNumber.fill("70");
+const savedExport = () => sp.evaluate(() => {
+  const p = JSON.parse(localStorage.getItem("scs.settings.v1")).state.prefs;
+  return { format: p.format, quality: p.quality };
+});
+check("format and quality are saved", JSON.stringify(await savedExport()) === '{"format":"webp","quality":70}', JSON.stringify(await savedExport()));
+await qualityNumber.fill("20");
+check("quality stays at 50 or more", (await savedExport()).quality === 50, JSON.stringify(await savedExport()));
+await formatSelect.selectOption("jpeg");
+check("JPEG shows the quality slider too", (await qualitySlider.count()) === 1);
+await sp.screenshot({ path: join(out, "9-settings-export-quality.png") });
+await formatSelect.selectOption("png");
+check("PNG hides the quality slider again", (await qualitySlider.count()) === 0);
 
 // Auto redaction settings: solid by default, the IBAN category, and the choice is saved.
 await sp.locator("nav button", { hasText: "Text recognition" }).click();

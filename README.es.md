@@ -66,7 +66,7 @@ Lumela busca nuevas versiones en segundo plano y ofrece actualizar con un clic: 
 | **Ocultar** | Pixelar, difuminar o cuadros sólidos. **Ocultado automático** encuentra correos, números de tarjeta de crédito, IBAN, números de identidad turcos (T.C. Kimlik No), direcciones IP y claves de API con un clic, y números de teléfono si lo activas. |
 | **Fijar** | Mantén un resultado encima de las demás ventanas como referencia: muévelo, cambia su tamaño con la rueda, hazlo translúcido, abre varios. En Linux, quedar encima depende del gestor de ventanas: funciona en X11 y puede no funcionar en algunos compositores Wayland. |
 | **Copiar texto** | Reconocimiento de texto en el dispositivo: selecciona palabras en la imagen y cópialas. |
-| **Exportar** | Copiar, guardar, guardar como PNG/JPEG o arrastrar directamente a otra app. Compresión PNG sin pérdida. Marca de agua opcional. |
+| **Exportar** | Copiar, guardar, guardar como PNG/JPEG/WebP o arrastrar directamente a otra app. Compresión PNG sin pérdida, calidad JPEG/WebP ajustable. Marca de agua opcional. |
 | **Organizar** | Ajustes guardados, un historial de capturas con sus ediciones y atajos configurables. |
 | **Idioma de la interfaz** | Inglés y turco. [¡Añade el tuyo!](CONTRIBUTING.md#translations) |
 

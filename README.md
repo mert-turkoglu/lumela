@@ -87,7 +87,7 @@ Lumela checks for new versions in the background and offers a one-click update: 
 | **Redact** | Pixelate, blur or solid boxes. **Auto redact** finds emails, credit card numbers, IBANs, Turkish ID numbers (T.C. Kimlik No), IP addresses and API keys in one click, and phone numbers if you turn that on. |
 | **Pin** | Keep a result on top of other windows as a reference: move it, resize it with the scroll wheel, fade it, open several. On Linux, staying on top is up to the window manager: it works on X11 and may not on some Wayland compositors. |
 | **Copy text** | On-device text recognition: select words on the image and copy them. |
-| **Export** | Copy, save, save as PNG/JPEG, or drag straight into another app. Lossless PNG compression. Optional watermark. |
+| **Export** | Copy, save, save as PNG/JPEG/WebP, or drag straight into another app. Lossless PNG compression, adjustable JPEG/WebP quality. Optional watermark. |
 | **Organise** | Presets, a history of past screenshots with their edits, and configurable shortcuts. |
 | **Languages** | English and Turkish. [Add yours!](CONTRIBUTING.md#translations) |
 

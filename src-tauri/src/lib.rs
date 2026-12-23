@@ -495,23 +495,37 @@ fn copy_rgba(request: Request) -> Result<(), String> {
 }
 
 /// Body: encoded file bytes. Headers: path (URI-encoded) or, when empty, template + ext
-/// for an automatic name in `dir` (default folder when empty); compress=1 runs a
-/// lossless PNG optimisation first. Returns the written path.
+/// (png, jpg or webp) for an automatic name in `dir` (default folder when empty);
+/// compress=1 runs a lossless PNG optimisation first. With encode=webp the body is RGBA
+/// pixels (headers width, height, quality) that are encoded here, for webviews that
+/// cannot encode WebP. Returns the written path.
 #[tauri::command]
 async fn save_bytes(request: Request<'_>) -> Result<String, String> {
     let decode = |s: &str| urlencoding_decode(s);
     let path = decode(header(&request, "path").unwrap_or(""));
     let dir = decode(header(&request, "dir").unwrap_or(""));
     let template = decode(header(&request, "template").unwrap_or(""));
-    let ext = header(&request, "ext").unwrap_or("png").to_string();
+    let ext = export::safe_ext(header(&request, "ext").unwrap_or("png"));
     let compress = header(&request, "compress").unwrap_or("") == "1";
+    let raw_webp = header(&request, "encode").unwrap_or("") == "webp";
+    let size = if raw_webp {
+        let w: u32 = header(&request, "width")?.parse().map_err(|_| "bad width")?;
+        let h: u32 = header(&request, "height")?.parse().map_err(|_| "bad height")?;
+        Some((w, h, export::parse_quality(header(&request, "quality").ok())))
+    } else {
+        None
+    };
     let body = raw_body(&request)?.to_vec();
 
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let body = match size {
+            Some((w, h, q)) => export::encode_webp(&body, w, h, q)?,
+            None => body,
+        };
         let target = if path.is_empty() {
             let dir = if dir.is_empty() { export::default_save_dir() } else { dir.into() };
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            export::unique_path(&dir, &export::file_name(&template, chrono::Local::now(), &ext))
+            export::unique_path(&dir, &export::file_name(&template, chrono::Local::now(), ext))
         } else {
             let p = std::path::PathBuf::from(path);
             if let Some(parent) = p.parent() {
