@@ -71,6 +71,15 @@ button.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent)
   background-size: 18px 18px;
 }
 .stage { position: relative; }
+/* Scrolls when zoomed past the window; the frame's padding keeps the 32 px margin the fit leaves. */
+.stage-scroll { position: absolute; inset: 0; display: flex; overflow: hidden; }
+.stage-scroll.zoomed { overflow: auto; }
+.stage-scroll > .empty { margin: auto; }
+.zoom-frame { margin: auto; padding: 32px; flex-shrink: 0; }
+.stage-scroll.space-pan, .stage-scroll.space-pan * { cursor: grab !important; }
+.stage-scroll.panning, .stage-scroll.panning * { cursor: grabbing !important; }
+.zoom-level { padding: 2px 6px; min-width: 52px; font-variant-numeric: tabular-nums; color: var(--muted); border-color: transparent; background: none; }
+.zoom-level.zoomed { color: var(--text); border-color: var(--border); }
 .redact-review-layer { position: absolute; inset: 0; z-index: 4; cursor: crosshair; }
 .review-region {
   position: absolute; border-radius: 2px; cursor: pointer;

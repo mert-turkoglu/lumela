@@ -1,5 +1,6 @@
 import { AppWindow, ClipboardPaste, Copy, FolderOpen, GripVertical, History, Monitor, Save, SaveAll, Settings, SquareDashed } from "lucide-react";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { anchoredScroll, clampZoom, maxZoomFor, stepZoom, wheelZoom, zoomPercent } from "../lib/zoom";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -95,6 +96,7 @@ export default function Editor() {
       if (saved?.beautify) useStore.setState({ beautify: { ...DEFAULT_SETTINGS, ...saved.beautify }, activePresetId: null });
     }
     setImg({ info, canvas, edge, trimmed });
+    setZoom(null);
     dispatch({ type: "reset", next: { annotations: saved?.annotations ?? [], crop: parseSavedCrop(saved?.crop) } });
     setSelected([]);
     setEditing(null);
@@ -232,19 +234,113 @@ export default function Editor() {
     () => (wm.enabled && wm.text.trim() ? { text: wm.text, position: wm.position } : null),
     [wm.enabled, wm.text, wm.position],
   );
-  const [view, setView] = useState<{ layout: Layout; fit: number } | null>(null);
+  /**
+   * `fit` is the scale everything is shown at (layout px → screen px), the zoom when one is set;
+   * `fitScale` the scale that fits the window, `maxZoom` the most the canvas can take.
+   */
+  const [view, setView] = useState<{ layout: Layout; fit: number; fitScale: number; maxZoom: number } | null>(null);
+  /** Explicit zoom, or null to fit the window. */
+  const [zoom, setZoom] = useState<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  /** Layout point to keep under a screen point once the new zoom is laid out. */
+  const anchorRef = useRef<{ lx: number; ly: number; px: number; py: number } | null>(null);
 
   useEffect(() => {
     const c = previewRef.current;
     if (!c || !shown) return;
     const L = computeLayout(shown.crop.w, shown.crop.h, beautify, shown.minRadius);
     const dpr = window.devicePixelRatio || 1;
-    const fit = Math.max(0.01, Math.min(1, (stageSize.w - 64) / L.width, (stageSize.h - 64) / L.height));
+    const fitScale = Math.max(0.01, Math.min(1, (stageSize.w - 64) / L.width, (stageSize.h - 64) / L.height));
+    const maxZoom = maxZoomFor(L.width, L.height, dpr);
+    const fit = zoom === null ? fitScale : clampZoom(zoom, fitScale, maxZoom);
     render(c, shown, beautify, background, fit * dpr, bgImage, watermark);
     c.style.width = `${L.width * fit}px`;
     c.style.height = `${L.height * fit}px`;
-    setView({ layout: L, fit });
-  }, [shown, beautify, background, bgImage, watermark, stageSize]);
+    setView({ layout: L, fit, fitScale, maxZoom });
+  }, [shown, beautify, background, bgImage, watermark, stageSize, zoom]);
+
+  // After a zoom, scroll so the point that was under the cursor (or the centre) still is.
+  useLayoutEffect(() => {
+    const a = anchorRef.current, el = scrollRef.current, wrap = wrapRef.current;
+    if (!a || !el || !wrap || !view) return;
+    anchorRef.current = null;
+    const sr = el.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+    // Where layout (0, 0) sits in the scrolled content.
+    const ox = wr.left - sr.left + el.scrollLeft, oy = wr.top - sr.top + el.scrollTop;
+    el.scrollLeft = anchoredScroll(a.px, ox, a.lx, view.fit);
+    el.scrollTop = anchoredScroll(a.py, oy, a.ly, view.fit);
+  }, [view]);
+
+  /** Zooms to `next` keeping the layout point under `at` (client coordinates; the viewport centre by default). */
+  const zoomTo = (next: number | null, at?: { x: number; y: number }) => {
+    const el = scrollRef.current, wrap = wrapRef.current;
+    if (!view || !el || !wrap) return;
+    const sr = el.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+    const cx = at?.x ?? sr.left + sr.width / 2, cy = at?.y ?? sr.top + sr.height / 2;
+    anchorRef.current = { lx: (cx - wr.left) / view.fit, ly: (cy - wr.top) / view.fit, px: cx - sr.left, py: cy - sr.top };
+    if (next === null) { setZoom(null); return; }
+    const z = clampZoom(next, view.fitScale, view.maxZoom);
+    // Landing on the fitting scale goes back to fitting, so the preview follows the window again.
+    setZoom(Math.abs(z - view.fitScale) < 1e-3 ? null : z);
+  };
+  const zoomStep = (dir: 1 | -1) => view && zoomTo(stepZoom(view.fit, dir, view.fitScale));
+  const zoomed = !!view && view.fit > view.fitScale + 1e-3;
+
+  // Ctrl+wheel (and trackpad pinch, which browsers report as Ctrl+wheel) zooms at the cursor.
+  const zoomToRef = useRef(zoomTo);
+  zoomToRef.current = zoomTo;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !viewRef.current) return;
+      e.preventDefault();
+      zoomToRef.current(wheelZoom(viewRef.current.fit, e.deltaY), { x: e.clientX, y: e.clientY });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Pan: hold Space and drag, or drag with the middle button. Captured before the tools see the press.
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [panning, setPanning] = useState(false);
+  useEffect(() => {
+    const typing = (e: KeyboardEvent) => !!(e.target as HTMLElement).closest?.("input, textarea, select");
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      setSpaceHeld(true);
+    };
+    const up = (e: KeyboardEvent) => { if (e.code === "Space") setSpaceHeld(false); };
+    const blur = () => setSpaceHeld(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
+  }, []);
+  const startPan = (e: React.PointerEvent) => {
+    if (!(e.button === 1 || (e.button === 0 && spaceHeld))) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    // Stops the press reaching the annotation layer, and the browser's middle-click autoscroll.
+    e.preventDefault();
+    e.stopPropagation();
+    setPanning(true);
+    const sx = e.clientX, sy = e.clientY, l0 = el.scrollLeft, t0 = el.scrollTop;
+    const move = (m: PointerEvent) => { el.scrollLeft = l0 - (m.clientX - sx); el.scrollTop = t0 - (m.clientY - sy); };
+    const end = () => {
+      setPanning(false);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
 
   const rc: RenderContext | null = useMemo(() => (source ? { source: source.canvas, crop: source.crop } : null), [source]);
   const shownRc: RenderContext | null = useMemo(() => (shown ? { source: shown.canvas, crop: shown.crop } : null), [shown]);
@@ -457,6 +553,7 @@ export default function Editor() {
     copy: () => {}, quickSave, saveAs, openFile, paste, deleteSelection, order, chooseTool, hasImage: false, selectAll: () => {},
     reviewing: false, applyReview: () => {}, cancelReview: () => {},
     cropping: false, applyCrop: () => {}, cancelCrop: () => {},
+    zoomStep: (_: 1 | -1) => {}, zoomFit: () => {},
   });
   actions.current = {
     // With words selected in the text tool, Ctrl+C copies the text instead of the image.
@@ -465,6 +562,7 @@ export default function Editor() {
     hasImage: !!source, selectAll: () => setSelected(annotations.map((a) => a.id)),
     reviewing, applyReview: applyReviewNow, cancelReview,
     cropping, applyCrop, cancelCrop,
+    zoomStep: (dir: 1 | -1) => { zoomStep(dir); }, zoomFit: () => zoomTo(null),
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -490,6 +588,9 @@ export default function Editor() {
         else if (k === "z") dispatch({ type: "undo" });
         else if (k === "y") dispatch({ type: "redo" });
         else if (k === "a" && a.hasImage) { a.chooseTool("select"); a.selectAll(); }
+        else if ((k === "=" || k === "+" || e.code === "NumpadAdd") && a.hasImage) a.zoomStep(1);
+        else if ((k === "-" || e.code === "NumpadSubtract") && a.hasImage) a.zoomStep(-1);
+        else if ((k === "0" || e.code === "Numpad0") && a.hasImage) a.zoomFit();
         else handled = false;
       } else if (!a.hasImage || e.altKey) {
         handled = false;
@@ -528,6 +629,12 @@ export default function Editor() {
         </div>
         <div className="group">
           {source && view && <span className="dim">{view.layout.width} × {view.layout.height}</span>}
+          {source && view && (
+            <button
+              className={`zoom-level${zoomed || view.fit < view.fitScale - 1e-3 ? " zoomed" : ""}`} onClick={() => zoomTo(null)}
+              title={t.toolbar.zoomHint} aria-label={t.toolbar.zoomLabel(zoomPercent(view.fit))}
+            >{zoomPercent(view.fit)}</button>
+          )}
           <button className="primary" disabled={!source || busy || reviewing} onClick={copy} title="Ctrl+C"><Copy size={15} aria-hidden />{t.toolbar.copy}</button>
           <button disabled={!source || busy || reviewing} onClick={quickSave} title="Ctrl+S"><Save size={15} aria-hidden />{t.toolbar.save}</button>
           <button disabled={!source || busy || reviewing} onClick={saveAs} title="Ctrl+Shift+S"><SaveAll size={15} aria-hidden />{t.toolbar.saveAs}</button>
@@ -550,8 +657,16 @@ export default function Editor() {
 
       <main className="workspace">
         <div ref={stageRef} className={`stage${dragOver ? " drag" : ""}`}>
+          <div
+            ref={scrollRef}
+            className={`stage-scroll${view && view.fit !== view.fitScale ? " zoomed" : ""}${spaceHeld ? " space-pan" : ""}${panning ? " panning" : ""}`}
+            onPointerDownCapture={startPan}
+            onMouseDownCapture={(e) => { if (e.button === 1 || (e.button === 0 && spaceHeld)) { e.preventDefault(); e.stopPropagation(); } }}
+            onAuxClick={(e) => e.button === 1 && e.preventDefault()}
+          >
           {source ? (
-            <div className="canvas-wrap">
+            <div className="zoom-frame">
+            <div ref={wrapRef} className="canvas-wrap">
               <canvas ref={previewRef} className="preview" />
               {view && shownRc && (
                 <AnnotationLayer
@@ -580,6 +695,7 @@ export default function Editor() {
                 <TextEditor key={editingAnn.id} ann={editingAnn} layout={view.layout} fit={view.fit} onDone={finishText} onCancel={cancelText} />
               )}
             </div>
+            </div>
           ) : (
             <div className="empty">
               <img className="empty-logo" src="/lumela.svg" alt="" width={96} height={96} />
@@ -592,6 +708,7 @@ export default function Editor() {
               </dl>
             </div>
           )}
+          </div>
           {reviewing && (
             <div className="review-bar" role="dialog" aria-label={t.review.title}>
               <div>
