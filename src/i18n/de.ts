@@ -213,7 +213,7 @@ export const de: Dict = {
     ocrLanguage: "Erkennungssprache",
     ocrSystem: "Systemsprachen",
     autoRedact: "Automatisches Schwärzen",
-    categories: { emails: "E-Mail-Adressen", creditCards: "Kreditkartennummern", ibans: "Kontonummern (IBAN)", nationalIds: "Ausweisnummern (türkische T.C. Kimlik No)", ipAddresses: "IP-Adressen", apiKeys: "API-Schlüssel und Tokens", phones: "Telefonnummern (mit Ländervorwahl oder Bezeichnung)" },
+    categories: { emails: "E-Mail-Adressen", creditCards: "Kreditkartennummern", ibans: "Kontonummern (IBAN)", nationalIds: "Ausweisnummern (türkische T.C. Kimlik No)", ipAddresses: "IP-Adressen", apiKeys: "API-Schlüssel, Tokens, private Schlüssel und Passwörter", phones: "Telefonnummern (mit Ländervorwahl oder Bezeichnung)" },
     customWords: "Eigene Wörter",
     customWordsHint: "Ein Wort oder eine Wortgruppe pro Zeile, etwa ein Firmen- oder Kundenname, ein Projektkürzel oder ein Hostname. Groß- und Kleinschreibung spielt keine Rolle, und acme deckt auch acme-prod-db ab.",
     autoRedactMode: "Abdecken mit",

@@ -583,6 +583,174 @@
     ]
   },
   {
+    "file": "private-key-terminal.png",
+    "about": "A terminal showing a made-up private key: every body line is covered, the BEGIN and END lines are not",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "bHVtZWxhIGZha2UgZGVtbyBrZXksIGxpbmUgMTogdGhpcyBpcyBub3QgYSByZWFsIGtleSBhbmQgb3BlbnMgbm90aGluZw==",
+        "rects": [
+          [
+            20,
+            64,
+            809,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "bHVtZWxhIGZha2UgZGVtbyBrZXksIGxpbmUgMjogdGhpcyBpcyBub3QgYSByZWFsIGtleSBhbmQgb3BlbnMgbm90aGluZw==",
+        "rects": [
+          [
+            20,
+            86,
+            809,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "bHVtZWxhIGZha2UgZGVtbyBrZXksIGxpbmUgMzogdGhpcyBpcyBub3QgYSByZWFsIGtleSBhbmQgb3BlbnMgbm90aGluZw==",
+        "rects": [
+          [
+            20,
+            109,
+            809,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "bHVtZWxhIGZha2UgZGVtbyBrZXksIGxpbmUgNDogdGhpcyBpcyBub3QgYSByZWFsIGtleSBhbmQgb3BlbnMgbm90aGluZw==",
+        "rects": [
+          [
+            20,
+            131,
+            809,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "ZW5k",
+        "rects": [
+          [
+            20,
+            153,
+            34,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "rects": [
+          [
+            20,
+            41,
+            295,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "-----END OPENSSH PRIVATE KEY-----",
+        "rects": [
+          [
+            20,
+            176,
+            278,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "env-passwords.png",
+    "about": "A .env file and a YAML snippet: the values after password and secret labels are covered, the labels and unrelated settings are not",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            121,
+            64,
+            143,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "not-a-real-secret-42",
+        "rects": [
+          [
+            113,
+            86,
+            169,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "hunter2-fake",
+        "rects": [
+          [
+            121,
+            221,
+            101,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "fake-client-secret",
+        "rects": [
+          [
+            163,
+            243,
+            152,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "8",
+        "rects": [
+          [
+            189,
+            109,
+            8,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "********",
+        "rects": [
+          [
+            172,
+            265,
+            67,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
     "file": "wrapped.png",
     "about": "A narrow column where an IBAN and a key wrap onto the next line",
     "secrets": [

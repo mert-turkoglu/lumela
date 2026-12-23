@@ -212,7 +212,7 @@ export const en = {
     ocrLanguage: "Recognition language",
     ocrSystem: "System languages",
     autoRedact: "Auto redaction",
-    categories: { emails: "Email addresses", creditCards: "Credit card numbers", ibans: "Bank account numbers (IBAN)", nationalIds: "National ID numbers (Turkish T.C. Kimlik No)", ipAddresses: "IP addresses", apiKeys: "API keys and tokens", phones: "Phone numbers (with a country code or a label)" },
+    categories: { emails: "Email addresses", creditCards: "Credit card numbers", ibans: "Bank account numbers (IBAN)", nationalIds: "National ID numbers (Turkish T.C. Kimlik No)", ipAddresses: "IP addresses", apiKeys: "API keys, tokens, private keys and passwords", phones: "Phone numbers (with a country code or a label)" },
     customWords: "Custom words",
     customWordsHint: "One word or phrase per line, such as a company or customer name, a project code or a hostname. Case does not matter, and acme also covers acme-prod-db.",
     autoRedactMode: "Cover with",
