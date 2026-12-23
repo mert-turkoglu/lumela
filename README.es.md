@@ -68,7 +68,7 @@ Lumela busca nuevas versiones en segundo plano y ofrece actualizar con un clic: 
 | **Copiar texto** | Reconocimiento de texto en el dispositivo: selecciona palabras en la imagen y cópialas. |
 | **Exportar** | Copiar, guardar, guardar como PNG/JPEG/WebP o arrastrar directamente a otra app. Compresión PNG sin pérdida, calidad JPEG/WebP ajustable. Marca de agua opcional. |
 | **Organizar** | Ajustes guardados, un historial de capturas con sus ediciones y atajos configurables. |
-| **Idioma de la interfaz** | Inglés y turco. [¡Añade el tuyo!](CONTRIBUTING.md#translations) |
+| **Idioma de la interfaz** | Inglés, turco y alemán. [¡Añade el tuyo!](CONTRIBUTING.md#translations) |
 
 Para los atajos de teclado, compilar desde el código fuente y contribuir, consulta el [README en inglés](README.md).
 

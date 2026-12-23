@@ -89,7 +89,7 @@ Lumela checks for new versions in the background and offers a one-click update: 
 | **Copy text** | On-device text recognition: select words on the image and copy them. |
 | **Export** | Copy, save, save as PNG/JPEG/WebP, or drag straight into another app. Lossless PNG compression, adjustable JPEG/WebP quality. Optional watermark. |
 | **Organise** | Presets, a history of past screenshots with their edits, and configurable shortcuts. |
-| **Languages** | English and Turkish. [Add yours!](CONTRIBUTING.md#translations) |
+| **Languages** | English, Turkish and German. [Add yours!](CONTRIBUTING.md#translations) |
 
 <table>
   <tr>
