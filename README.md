@@ -83,8 +83,8 @@ Lumela checks for new versions in the background and offers a one-click update: 
 | **Capture** | Area, window (press <kbd>Space</kbd> while capturing) or full screen, with global shortcuts and a tray menu. Multi-monitor. Open from a file, the clipboard or drag and drop. |
 | **Beautify** | Automatic background from the screenshot's edge colour, auto-balance, gradients, solid colours, your own image or desktop wallpaper, padding, inset, corner radius and shadow. Or no background at all, to share the screenshot as captured. |
 | **Sizes** | Free, 1:1, 4:3, 3:2, 16:9, 9:16 and presets for X/Twitter, Instagram, LinkedIn, Facebook and YouTube. |
-| **Annotate** | Arrows (straight, curved, double, line), text, rectangles, ellipses, highlights, numbered steps and a freehand pen or highlighter. Move, resize, layer order and undo/redo. |
-| **Redact** | Pixelate, blur or solid boxes. **Auto redact** finds emails, credit card numbers, IBANs, Turkish ID numbers (T.C. Kimlik No), IP addresses and API keys in one click, and phone numbers if you turn that on. |
+| **Annotate** | Arrows (straight, curved, double, line), text, rectangles, ellipses, highlights, numbered steps and a freehand pen or highlighter. Crop, zoom in, move, resize, layer order and undo/redo. |
+| **Redact** | Pixelate, blur or solid boxes. **Auto redact** finds emails, credit card numbers, IBANs, Turkish ID numbers (T.C. Kimlik No), IP addresses, API keys, private keys and passwords in one click, and phone numbers if you turn that on. |
 | **Pin** | Keep a result on top of other windows as a reference: move it, resize it with the scroll wheel, fade it, open several. On Linux, staying on top is up to the window manager: it works on X11 and may not on some Wayland compositors. |
 | **Copy text** | On-device text recognition: select words on the image and copy them. |
 | **Export** | Copy, save, save as PNG/JPEG/WebP, or drag straight into another app. Lossless PNG compression, adjustable JPEG/WebP quality. Optional watermark. |
