@@ -13,6 +13,8 @@ mod macos;
 mod linux;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod tsv;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod bands;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Word {
@@ -87,6 +89,9 @@ pub(crate) const UPSCALE_SMALL: bool = cfg!(not(target_os = "macos"));
 /// Images up to this size (longest side) are doubled for those engines; past it the text is
 /// usually large enough already, and the engine would take long on the bigger image.
 const UPSCALE_MAX_SIDE: u32 = 1600;
+/// Engines that skip some long runs without spaces entirely (#30); those runs are read again
+/// in pieces.
+pub(crate) const READ_MISSED_RUNS: bool = cfg!(windows);
 /// Share of dark pixels from which light-on-dark text gets its own pass on the inverted image.
 const DARK_SHARE: f32 = 0.15;
 
@@ -95,7 +100,17 @@ const DARK_SHARE: f32 = 0.15;
 /// is dark (dark themes, a dark sidebar), the inverted image is read too and the lines found
 /// only there are added: some engines barely read light text on a dark background.
 pub fn recognize(image: &RgbaImage, language: Option<&str>) -> Result<OcrResult, String> {
-    recognize_with(engine().as_ref(), image, language, UPSCALE_SMALL)
+    let mut result = recognize_with(engine().as_ref(), image, language, UPSCALE_SMALL)?;
+    if READ_MISSED_RUNS {
+        bands::read_missed(engine().as_ref(), image, language, &mut result)?;
+    }
+    Ok(result)
+}
+
+/// The pass for long runs the engine skipped, for the platform tests.
+#[cfg(test)]
+pub(crate) fn read_missed(engine: &dyn OcrEngine, image: &RgbaImage, language: Option<&str>, found: &mut OcrResult) -> Result<(), String> {
+    bands::read_missed(engine, image, language, found)
 }
 
 pub(crate) fn recognize_with(
