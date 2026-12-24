@@ -133,23 +133,28 @@ fn overlaps_x(w: &Word, top: f32, bottom: f32, l: f32, r: f32) -> bool {
     w.y < bottom && top < w.y + w.h && w.x < r && l < w.x + w.w
 }
 
-/// How much of a run's ink, in columns, is under none of `words`, and the widest such stretch.
-/// Gaps between glyphs are part of a stretch, blank columns at its ends are not.
-pub(crate) fn uncovered(cols: &[u32], run: (u32, u32), words: &[(f32, f32)]) -> (u32, u32) {
-    let (mut total, mut widest) = (0, 0);
-    let mut stretch: Option<(u32, u32)> = None;
+/// The stretches of a run's ink that are under none of `words`: (left, right exclusive). Gaps between
+/// glyphs are part of a stretch, blank columns at its ends are not.
+pub(crate) fn uncovered(cols: &[u32], run: (u32, u32), words: &[(f32, f32)]) -> Vec<(u32, u32)> {
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    let mut open = false;
     for x in run.0..run.1 {
         let mid = x as f32 + 0.5;
         if words.iter().any(|w| w.0 <= mid && mid <= w.1) {
-            stretch = None;
+            open = false;
         } else if cols[x as usize] > 0 {
-            total += 1;
-            let s = stretch.get_or_insert((x, x + 1));
-            s.1 = x + 1;
-            widest = widest.max(s.1 - s.0);
+            match out.last_mut() {
+                Some(s) if open => s.1 = x + 1,
+                _ => out.push((x, x + 1)),
+            }
+            open = true;
         }
     }
-    (total, widest)
+    out
+}
+
+fn total(stretches: &[(u32, u32)]) -> u32 {
+    stretches.iter().map(|s| s.1 - s.0).sum()
 }
 
 /// Puts the words read for a run in place of the ones the engine gave for part of it, in the
@@ -168,6 +173,81 @@ fn replace_words(found: &mut OcrResult, old: &[(usize, usize)], new: Vec<Word>) 
     found.lines.retain(|l| !l.words.is_empty());
 }
 
+/// Reads stretches of a band piece by piece, within a budget of engine calls.
+struct PieceReader<'a> {
+    engine: &'a dyn OcrEngine,
+    img: &'a RgbaImage,
+    language: Option<&'a str>,
+    /// Background luminance, and a pixel of it.
+    bg: f32,
+    bg_px: Rgba<u8>,
+    budget: usize,
+}
+
+impl PieceReader<'_> {
+    /// The text between two columns of a band, without spaces; empty when no attempt gives any.
+    fn read_piece(&mut self, band: (u32, u32), l: u32, r: u32) -> Result<String, String> {
+        let th = (band.1 - band.0) as f32;
+        let piece = image::imageops::crop_imm(self.img, l, band.0, r - l, band.1 - band.0).to_image();
+        for (target, pad) in ATTEMPTS {
+            if self.budget == 0 {
+                break;
+            }
+            self.budget -= 1;
+            let margin = (th * pad).ceil() as u32;
+            let mut padded = RgbaImage::from_pixel(piece.width() + 2 * margin, piece.height() + 2 * margin, self.bg_px);
+            image::imageops::replace(&mut padded, &piece, margin as i64, margin as i64);
+            let read = self.engine.recognize(&prepare_piece(padded, self.bg, th, target), self.language)?;
+            let text: String = read.lines.iter().flat_map(|ln| ln.text.chars()).filter(|c| !c.is_whitespace()).collect();
+            if !text.is_empty() {
+                return Ok(text);
+            }
+        }
+        Ok(String::new())
+    }
+
+    /// The words of one run of ink, or None when the budget does not reach for it.
+    fn read_run(&mut self, cols: &[u32], band: (u32, u32), run: (u32, u32)) -> Result<Option<Vec<Word>>, String> {
+        let th = (band.1 - band.0) as f32;
+        let mut edges = vec![run.0];
+        edges.extend(cut_points(cols, run, (th * PIECE_HEIGHTS) as u32));
+        edges.push(run.1);
+        if edges.len() - 1 > self.budget {
+            return Ok(None);
+        }
+        // What each stretch of the run reads as: None where the engine gives nothing.
+        let mut parts: Vec<(u32, u32, Option<String>)> = Vec::new();
+        for pair in edges.windows(2) {
+            let part = self.read_piece(band, pair[0], pair[1])?;
+            if !part.is_empty() {
+                parts.push((pair[0], pair[1], Some(part)));
+            } else if pair[1] - pair[0] > th as u32 * 2 {
+                // The engine skips some pieces too; try the two halves, cut between glyphs.
+                let mid = cut_points(cols, (pair[0], pair[1]), (pair[1] - pair[0]) * 2 / 3)[0];
+                for (a, b) in [(pair[0], mid), (mid, pair[1])] {
+                    let half = self.read_piece(band, a, b)?;
+                    parts.push((a, b, (!half.is_empty()).then_some(half)));
+                }
+            } else {
+                parts.push((pair[0], pair[1], None));
+            }
+        }
+        // Stretches read in a row form one word. A stretch read as nothing splits the word
+        // there: on Windows that is typically the KEY= part of KEY=value, while the value,
+        // the secret, reads fine (#30).
+        let words = parts
+            .split(|p| p.2.is_none())
+            .filter(|g| !g.is_empty())
+            .map(|group| {
+                let (gl, gr) = (group[0].0 as f32, group[group.len() - 1].1 as f32);
+                let text: String = group.iter().filter_map(|p| p.2.as_deref()).collect();
+                Word { text, x: gl, y: band.0 as f32, w: gr - gl, h: th }
+            })
+            .collect();
+        Ok(Some(words))
+    }
+}
+
 /// Reads the long runs of ink that the words of `found` leave out, whole or in part, piece by
 /// piece. A run no word covers gives a line of its own; one that was read in part gets the new
 /// words in place of the old when they cover more of it. Pieces are cut at the gaps between glyphs and read
@@ -180,7 +260,7 @@ pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Opt
     let bg = background(img);
     let ink = ink_map(img, bg);
     let bg_px = img.pixels().step_by(5).find(|p| (lum(p) - bg).abs() <= 4.0).copied().unwrap_or(Rgba([255, 255, 255, 255]));
-    let mut budget = MAX_PIECES;
+    let mut reader = PieceReader { engine, img, language, bg, bg_px, budget: MAX_PIECES };
     for band in text_bands(&ink, w, h) {
         let th = (band.1 - band.0) as f32;
         let cols = column_ink(&ink, w, band);
@@ -201,82 +281,28 @@ pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Opt
                 .collect();
             let spans = |words: &mut dyn Iterator<Item = &Word>| words.map(|w| (w.x, w.x + w.w)).collect::<Vec<_>>();
             let old_spans = spans(&mut old.iter().map(|&(i, k)| &found.lines[i].words[k]));
-            let (left_out, widest) = uncovered(&cols, run, &old_spans);
+            let left_out = uncovered(&cols, run, &old_spans);
+            let wide = |s: &&(u32, u32)| (s.1 - s.0) as f32 >= th * MIN_GAP_HEIGHTS;
             if !old.is_empty() {
                 // A word that reaches well outside the run is not only this run's text: leave it.
                 let own = old_spans.iter().all(|s| s.0 >= l - th && s.1 <= r + th);
-                if !own || (widest as f32) < th * MIN_GAP_HEIGHTS {
+                if !own || !left_out.iter().any(|s| wide(&s)) {
                     continue;
                 }
             }
-            let mut edges = vec![run.0];
-            edges.extend(cut_points(&cols, run, (th * PIECE_HEIGHTS) as u32));
-            edges.push(run.1);
-            if edges.len() - 1 > budget {
-                return Ok(());
-            }
-            budget -= edges.len() - 1;
-            let read_piece = |l: u32, r: u32, budget: &mut usize| -> Result<String, String> {
-                let piece = image::imageops::crop_imm(img, l, band.0, r - l, band.1 - band.0).to_image();
-                for (i, (target, pad)) in ATTEMPTS.into_iter().enumerate() {
-                    // The first attempt of a piece is already counted.
-                    if i > 0 {
-                        if *budget == 0 {
-                            break;
-                        }
-                        *budget -= 1;
-                    }
-                    let margin = (th * pad).ceil() as u32;
-                    let mut padded = RgbaImage::from_pixel(piece.width() + 2 * margin, piece.height() + 2 * margin, bg_px);
-                    image::imageops::replace(&mut padded, &piece, margin as i64, margin as i64);
-                    let read = engine.recognize(&prepare_piece(padded, bg, th, target), language)?;
-                    let text: String = read.lines.iter().flat_map(|ln| ln.text.chars()).filter(|c| !c.is_whitespace()).collect();
-                    if !text.is_empty() {
-                        return Ok(text);
-                    }
-                }
-                Ok(String::new())
-            };
-            // What each stretch of the run reads as: None where the engine gives nothing.
-            let mut parts: Vec<(u32, u32, Option<String>)> = Vec::new();
-            for pair in edges.windows(2) {
-                let part = read_piece(pair[0], pair[1], &mut budget)?;
-                if !part.is_empty() {
-                    parts.push((pair[0], pair[1], Some(part)));
-                    continue;
-                }
-                // The engine skips some pieces too; try the two halves, cut between glyphs.
-                if budget >= 2 && pair[1] - pair[0] > th as u32 * 2 {
-                    budget -= 2;
-                    let mid = cut_points(&cols, (pair[0], pair[1]), (pair[1] - pair[0]) * 2 / 3)[0];
-                    for (a, b) in [(pair[0], mid), (mid, pair[1])] {
-                        let half = read_piece(a, b, &mut budget)?;
-                        parts.push((a, b, (!half.is_empty()).then_some(half)));
-                    }
-                } else {
-                    parts.push((pair[0], pair[1], None));
-                }
-            }
-            // Stretches read in a row form one word. A stretch read as nothing splits the word
-            // there: on Windows that is typically the KEY= part of KEY=value, while the value,
-            // the secret, reads fine (#30).
-            let read: Vec<Word> = parts
-                .split(|p| p.2.is_none())
-                .filter(|g| !g.is_empty())
-                .map(|group| {
-                    let (gl, gr) = (group[0].0 as f32, group[group.len() - 1].1 as f32);
-                    let text: String = group.iter().filter_map(|p| p.2.as_deref()).collect();
-                    Word { text, x: gl, y: band.0 as f32, w: gr - gl, h: th }
-                })
-                .collect();
+            let mut read_run = |run| reader.read_run(&cols, band, run);
+            let Some(read) = read_run(run)? else { return Ok(()) };
             if old.is_empty() {
                 words.extend(read);
-            } else if uncovered(&cols, run, &spans(&mut read.iter())).0 < left_out {
+            } else if total(&uncovered(&cols, run, &spans(&mut read.iter()))) < total(&left_out) {
                 replace_words(found, &old, read);
             } else {
-                // Not better as a whole, but it may have the stretch the old words leave out.
-                let beside = |w: &Word| old_spans.iter().all(|s| w.x + w.w <= s.0 + th * 0.2 || s.1 - th * 0.2 <= w.x);
-                let extra: Vec<Word> = read.into_iter().filter(beside).collect();
+                // Not better as a whole: keep the words, and read only what they leave out.
+                let mut extra = Vec::new();
+                for &stretch in left_out.iter().filter(wide) {
+                    let Some(read) = read_run(stretch)? else { break };
+                    extra.extend(read);
+                }
                 let line = &mut found.lines[old[0].0];
                 line.words.extend(extra);
                 line.words.sort_by(|a, b| a.x.total_cmp(&b.x));
@@ -503,14 +529,14 @@ mod tests {
     }
 
     #[test]
-    fn uncovered_ink_and_its_widest_stretch() {
+    fn uncovered_ink_comes_in_stretches() {
         // Glyphs of 2 columns with 1 between: ink at 0,1 3,4 6,7 9,10.
         let cols: Vec<u32> = (0..12).map(|x| (x % 3 != 2) as u32).collect();
-        assert_eq!(uncovered(&cols, (0, 11), &[]), (8, 11));
-        assert_eq!(uncovered(&cols, (0, 11), &[(0.0, 11.0)]), (0, 0));
-        assert_eq!(uncovered(&cols, (0, 11), &[(3.0, 5.0)]), (6, 5));
+        assert_eq!(uncovered(&cols, (0, 11), &[]), vec![(0, 11)]);
+        assert_eq!(uncovered(&cols, (0, 11), &[(0.0, 11.0)]), vec![]);
+        assert_eq!(uncovered(&cols, (0, 11), &[(3.0, 5.0)]), vec![(0, 2), (6, 11)]);
         // Two words with nothing but the gap between glyphs left out.
-        assert_eq!(uncovered(&cols, (0, 11), &[(0.0, 5.0), (6.0, 11.0)]), (0, 0));
+        assert_eq!(uncovered(&cols, (0, 11), &[(0.0, 5.0), (6.0, 11.0)]), vec![]);
     }
 
     #[test]
@@ -544,6 +570,32 @@ mod tests {
         read_missed(&engine, &img, None, &mut found).unwrap();
         assert_eq!(found.lines[0].text, "ret-42");
         assert!(!engine.seen.lock().unwrap().is_empty(), "it was tried");
+    }
+
+    /// Reads like Picky, but only images narrower than `1`: a run it cannot read whole, but the end of it can.
+    struct Narrow(Picky, u32);
+    impl OcrEngine for Narrow {
+        fn recognize(&self, img: &RgbaImage, l: Option<&str>) -> Result<OcrResult, String> {
+            let read = self.0.recognize(img, l)?;
+            Ok(if img.width() < self.1 { read } else { OcrResult::default() })
+        }
+        fn languages(&self) -> Result<Vec<OcrLanguage>, String> {
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn only_the_end_a_word_leaves_out_is_read_when_the_whole_does_not_help() {
+        // As Windows did with STAGE_SMTP_PASSWORD=letmein_please: "_please" was missing, and the
+        // run read again whole gave nothing better. Here pieces and halves of the run are too wide to read,
+        // the 5 glyphs left out are not.
+        let img = render(&[("x".repeat(24).as_str(), 10)], 400, 40, 20, 240);
+        let engine = Narrow(Picky { limit: 100, seen: Default::default() }, 190);
+        let mut found = found_line(&[("PASSWORD-Ietmein", 10.0, 170.0)]);
+        read_missed(&engine, &img, None, &mut found).unwrap();
+        assert_eq!(found.lines.len(), 1);
+        assert_eq!(found.lines[0].text, "PASSWORD-Ietmein xxxxx");
+        assert_eq!((found.lines[0].words[1].x, found.lines[0].words[1].w), (181.0, 42.0));
     }
 
     #[test]

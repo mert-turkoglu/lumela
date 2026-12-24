@@ -379,6 +379,12 @@ fn looks_random(text: &str) -> bool {
         || (text.chars().skip(1).any(|c| c.is_ascii_uppercase()) && text.chars().any(|c| c.is_ascii_lowercase()))
 }
 
+/// The start of another setting ("LOG_LEVEL=debug", also with the "=" read as a dash), not the rest of a key.
+fn starts_a_setting(text: &str) -> bool {
+    static SETTING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Z][A-Z_]{3,}[-=–—][a-z]").unwrap());
+    SETTING.is_match(text)
+}
+
 /// Indices of `words[k]` and the token-like pieces right after it on the same line.
 /// OCR often splits a long key into pieces ("…vXz1 aBc").
 fn with_adjacent_pieces(words: &[Word], k: usize) -> Vec<usize> {
@@ -941,7 +947,7 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
                 continue;
             }
             let a_is_key = key_words[i][ai];
-            if !a_is_key && !is_api_key(&format!("{tail}{}", b.text)) {
+            if !a_is_key && (starts_a_setting(&b.text) || !is_api_key(&format!("{tail}{}", b.text))) {
                 continue;
             }
             if !a_is_key {
@@ -1200,6 +1206,16 @@ mod tests {
         l.words[1].x += 200.0;
         l.words[2].x += 200.0;
         assert!(detect(&OcrResult { lines: vec![l] }, Categories::default()).is_empty());
+    }
+
+    #[test]
+    fn the_next_setting_is_not_the_rest_of_a_value() {
+        // Together the value and the line under it look like one long random key.
+        let mut ocr = stacked(&[&["DEV_JWT", "SECRET=made-up-va1ue-on1y"], &["DEVLOGLEVEL-debug"]]);
+        ocr.lines[1].words[0].y = ocr.lines[0].words[0].y + 25.0;
+        let hits = detect(&ocr, Categories::default());
+        assert!(line_untouched(&hits, &ocr.lines[1]), "{hits:?}");
+        assert_eq!(hits.len(), 1, "only the value itself: {hits:?}");
     }
 
     #[test]
