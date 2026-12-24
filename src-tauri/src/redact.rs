@@ -379,6 +379,12 @@ fn looks_random(text: &str) -> bool {
         || (text.chars().skip(1).any(|c| c.is_ascii_uppercase()) && text.chars().any(|c| c.is_ascii_lowercase()))
 }
 
+/// The start of another setting ("LOG_LEVEL=debug", also with the "=" read as a dash), not the rest of a key.
+fn starts_a_setting(text: &str) -> bool {
+    static SETTING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Z][A-Z_]{3,}[-=–—][a-z]").unwrap());
+    SETTING.is_match(text)
+}
+
 /// Indices of `words[k]` and the token-like pieces right after it on the same line.
 /// OCR often splits a long key into pieces ("…vXz1 aBc").
 fn with_adjacent_pieces(words: &[Word], k: usize) -> Vec<usize> {
@@ -586,11 +592,64 @@ fn private_key_blocks(lines: &[Line]) -> Vec<std::ops::Range<usize>> {
 static SECRET_LABEL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)^(?:[a-z0-9]+[_.-])*",
-        // OCR can drop the "_" ("DBPASSWORD"), and some names have none ("clientSecret").
-        r"(?:[a-z0-9]*(?:password|passwd|secret)|pwd|token|secret[_-]?key|api[_-]?key|access[_-]?key|private[_-]?key)$",
+        // OCR can drop the "_" ("DBPASSWORD", "AWSSECRETACCESSKEY"), and some names have none ("clientSecret").
+        r"(?:[a-z0-9]*(?:password|passwd|secret|(?:secret|api|access|private)[_-]?key)",
+        r"|pwd|(?:access|admin|api|auth|bearer|bot|id|refresh|session)?token)$",
     ))
     .unwrap()
 });
+
+/// Whether a name ends in "password" with one letter misread or lost, as Windows does with small capitals
+/// ("DBPASSIORD", "SMTPPASSWRD"). A letter too many is not accepted: "passwords" is another word.
+fn almost_password(name: &str) -> bool {
+    const WORD: &[u8] = b"password";
+    let name = name.to_ascii_lowercase();
+    let b = name.as_bytes();
+    let misread = b.len() >= WORD.len() && b[b.len() - WORD.len()..].iter().zip(WORD).filter(|(a, b)| a != b).count() <= 1;
+    let lost = b.len() >= WORD.len() - 1 && {
+        let tail = &b[b.len() - (WORD.len() - 1)..];
+        (0..WORD.len()).any(|skip| WORD.iter().enumerate().filter(|(i, _)| *i != skip).map(|(_, c)| c).eq(tail))
+    };
+    misread || lost
+}
+
+/// Whether `name`, the text before the `:` or `=` in word `k`, is a label, on its own or together with the
+/// words right before it: OCR reads the "_" of "SECRET_KEY" as a space, and people write "API key:".
+fn is_secret_label(words: &[Word], k: usize, name: &str) -> bool {
+    // A "_" is left at the start when OCR splits a name before it ("AWS _SECRET_ACCESS_KEY").
+    let clean = |t: &str| {
+        t.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '[' | ']' | '(' | ')')).trim_start_matches(['_', '-', '.']).to_string()
+    };
+    let mut label = clean(name);
+    if SECRET_LABEL.is_match(&label) || almost_password(&label) {
+        return true;
+    }
+    // "KEY=value" in capitals is a .env line, often one whose first part ("SECRET_") OCR did not read.
+    if label == "KEY" && words[k].text.contains("KEY=") {
+        return true;
+    }
+    // Only the two-part names need the word before: "KEY" alone says nothing, "SECRET KEY" does.
+    if !label.eq_ignore_ascii_case("key") || k == 0 {
+        return false;
+    }
+    let (a, b) = (&words[k - 1], &words[k]);
+    if b.x - (a.x + a.w) > a.h.max(b.h) {
+        return false;
+    }
+    label = format!("{}_{label}", clean(&a.text));
+    SECRET_LABEL.is_match(&label)
+}
+
+/// Where the "-" is that OCR read for the "=" of a line like "SMTP_PASSWORD=letmein": after a label all in
+/// capitals, as in a .env file, with a value that is not. "password-reset" and "PASSWORD-RESET" stay words.
+fn misread_separator(text: &str) -> Option<usize> {
+    text.char_indices().filter(|(_, c)| matches!(c, '-' | '–' | '—')).map(|(i, _)| i).find(|&i| {
+        let (name, value) = (&text[..i], &text[i..]);
+        !name.chars().any(char::is_lowercase)
+            && value.chars().any(|c| c.is_lowercase() || c.is_ascii_digit())
+            && (SECRET_LABEL.is_match(name) || almost_password(name))
+    })
+}
 
 /// Whether a value after a label is worth a box: not empty, not a row of mask characters ("********",
 /// "••••"), and not a placeholder ("null", "<token>", "${DB_PASSWORD}").
@@ -605,20 +664,14 @@ fn secret_value_ok(value: &str) -> bool {
 }
 
 /// Values after a label such as `password:` or `DB_PASSWORD=`, with the label and the `:` or `=` left out
-/// of the box: the index of the word holding the value and the x where the value starts. The value is in the
+/// of the box: the first and last word holding the value and the x where the value starts. The value is in the
 /// same word ("DB_PASSWORD=x", `"secret":"x"`) or in the next one ("password: x", "password = x"). A label
 /// needs its `:` or `=`, so "Forgot password?" is not one, and a value far from its label is not its value.
-fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<(usize, f32)> {
+fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<(usize, usize, f32)> {
     // The value that starts `skip` characters into word `j`, or at the start of word `j` after a separator.
-    let value_at = |j: usize, skip: usize| -> Option<(usize, f32)> {
-        let w = words.get(j)?;
-        let value: String = w.text.chars().skip(skip).collect();
-        if used[j] || !secret_value_ok(&value) {
-            return None;
-        }
-        let n = w.text.chars().count().max(1) as f32;
-        // Half a character of margin, so a value that starts a little early in the box is still covered.
-        Some((j, if skip == 0 { w.x } else { (w.x + w.w * skip as f32 / n - 0.5 * w.w / n).max(w.x) }))
+    let value_at = |j: usize, skip: usize| -> Option<(usize, usize)> {
+        let value: String = words.get(j)?.text.chars().skip(skip).collect();
+        (!used[j] && secret_value_ok(&value)).then_some((j, skip))
     };
     let near = |a: usize, b: usize| words[b].x - (words[a].x + words[a].w) <= 3.0 * words[a].h.max(words[b].h);
     let mut out = Vec::new();
@@ -626,14 +679,16 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<(usize, f32)> {
         if used[k] {
             continue;
         }
-        let (label, rest) = match w.text.find([':', '=']) {
+        let sep_at = w.text.find([':', '=']).or_else(|| misread_separator(&w.text));
+        let (label, rest) = match sep_at {
             Some(i) => (&w.text[..i], Some(i)),
             None => (w.text.as_str(), None),
         };
-        if !SECRET_LABEL.is_match(label.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '[' | ']' | '(' | ')'))) {
+        if !is_secret_label(words, k, label) {
             continue;
         }
-        let is_sep = |c: char| matches!(c, ':' | '=' | '>');
+        let dash = rest.is_some_and(|i| !w.text[i..].starts_with([':', '=']));
+        let is_sep = |c: char| matches!(c, ':' | '=' | '>') || (dash && matches!(c, '-' | '–' | '—'));
         let found = match rest {
             // "label:value", "label:" and then the value as the next word
             Some(i) => {
@@ -657,7 +712,28 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<(usize, f32)> {
             }
             None => None,
         };
-        out.extend(found);
+        let Some((first, skip)) = found else { continue };
+        // OCR sometimes puts a space after a "-" or "_" inside a value ("open-sesame- 77"), or gives one run of
+        // text as several words, closer together than any space.
+        let mut last = first;
+        // Characters from the start of the value's first word, counting a space where there is one.
+        let mut chars = words[first].text.chars().count();
+        while last + 1 < words.len() && !used[last + 1] {
+            let (a, b) = (&words[last], &words[last + 1]);
+            let gap = (b.x - (a.x + a.w)) / a.h.max(b.h);
+            let dash = a.text.ends_with(['-', '_', '—', '–']) || b.text.starts_with(['-', '_', '—', '–']);
+            if !(gap <= 0.3 || (dash && gap <= 1.0)) {
+                break;
+            }
+            chars += b.text.chars().count() + usize::from(gap > 0.3);
+            last += 1;
+        }
+        // Where the value starts is worked out over all those words: the box of each one alone can be well off
+        // (tesseract). Half a character of margin, so a value that starts a little early is still covered.
+        let w = &words[first];
+        let char_w = (words[last].x + words[last].w - w.x) / chars.max(1) as f32;
+        let x0 = if skip == 0 { w.x } else { (w.x + char_w * (skip as f32 - 0.5)).max(w.x) };
+        out.push((first, last, x0));
     }
     out
 }
@@ -849,10 +925,10 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
         }
         // Values after "password:" and the like, last of these so that what another category found stays.
         if cats.api_keys {
-            for (k, x0) in labelled_secret_hits(&line.words, used) {
-                let w = &line.words[k];
-                used[k] = true;
-                hits.push(Hit { category: Category::ApiKey, x: x0, y: w.y, w: w.x + w.w - x0, h: w.h });
+            for (first, last, x0) in labelled_secret_hits(&line.words, used) {
+                used[first..=last].fill(true);
+                let h = hit(Category::ApiKey, &line.words[first..=last].iter().collect::<Vec<_>>());
+                hits.push(Hit { x: x0, w: h.x + h.w - x0, ..h });
             }
         }
         if cats.phones {
@@ -876,7 +952,7 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
                 continue;
             }
             let a_is_key = key_words[i][ai];
-            if !a_is_key && !is_api_key(&format!("{tail}{}", b.text)) {
+            if !a_is_key && (starts_a_setting(&b.text) || !is_api_key(&format!("{tail}{}", b.text))) {
                 continue;
             }
             if !a_is_key {
@@ -1066,6 +1142,17 @@ mod tests {
             (&["DB_PASSWORD=Tr0ub4dor&3"], 0),
             (&["DBPASSWORD=Tr0ub4dor&3"], 0), // the "_" lost by OCR
             (&["clientSecret:", "abc123"], 1),
+            // As Windows reads .env files: "_" as a space or lost, one letter of a name wrong or missing.
+            (&["SECRET", "KEY=abc123"], 1),
+            (&["AWS", "SECRET", "ACCESS", "KEY=abc123"], 3),
+            (&["API", "key:", "abc123"], 2),
+            (&["KEY=not-a-real-secret-42"], 0),
+            (&["AWSSECRETACCESSKEY=abc123"], 0),
+            (&["AWS", "_SECRET_ACCESS_KEY=abc123"], 1),
+            (&["accessToken:", "abc123"], 1),
+            (&["DBPASSIORD=abc123"], 0),
+            (&["SMTPPASSWRD=abc123"], 0),
+            (&["PASSUORD=abc123"], 0),
             (&["DB_PASSWORD:", "Tr0ub4dor&3"], 1),
             (&["\"secret\":", "\"abc123\","], 1),
             (&["\"secret\":\"abc123\","], 0),
@@ -1096,6 +1183,69 @@ mod tests {
     }
 
     #[test]
+    fn an_equals_sign_read_as_a_dash_still_separates_label_and_value() {
+        for word in ["SMTPPASSWORD-Ietmein_please", "DB_PASSWORD—hunter2", "JWT_SECRET-abc-def"] {
+            let (l, hits) = secret_hits(&[word]);
+            assert!(hits.len() == 1 && hits[0].category == Category::ApiKey, "{word}: {hits:?}");
+            let (w, char_w) = (&l.words[0], l.words[0].w / word.chars().count() as f32);
+            let dash = word.chars().position(|c| matches!(c, '-' | '—')).unwrap() as f32;
+            // From about the dash to the end of the word.
+            assert!((hits[0].x - (w.x + (dash + 0.5) * char_w)).abs() < 1.0, "{word}: {hits:?}");
+            assert!((hits[0].x + hits[0].w - (w.x + w.w)).abs() < 0.5, "{word}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn a_value_ocr_split_at_a_dash_is_covered_to_its_end() {
+        for words in [&["ADMIN_TOKEN=open-sesame-", "77"][..], &["password:", "open", "-sesame-", "77"]] {
+            let (l, hits) = secret_hits(words);
+            assert!(word_covered(&hits, l.words.last().unwrap()), "{words:?}: {hits:?}");
+        }
+        // Without a dash at the split, the next word is other text.
+        let (l, hits) = secret_hits(&["password:", "hunter2", "expires"]);
+        assert!(hits.len() == 1 && !word_covered(&hits, &l.words[2]), "{hits:?}");
+    }
+
+    /// Words with the boxes OCR gave them, as (text, x, right edge).
+    fn boxed(words: &[(&str, f32, f32)]) -> Line {
+        let words: Vec<Word> = words.iter().map(|&(t, x, r)| Word { text: t.into(), x, y: 10.0, w: r - x, h: 16.0 }).collect();
+        Line { text: words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "), words }
+    }
+
+    #[test]
+    fn a_value_in_several_words_is_one_box_from_its_first_letter() {
+        // Boxes as tesseract gives them on env-dark-125.png: the first word reaches over part of the second.
+        for (l, value) in [
+            (boxed(&[("SMTP_PASSWORD=letmein_", 23.0, 272.0), ("please", 275.0, 292.0)]), 157.0),
+            (boxed(&[("DB_PASSWORD=f", 23.0, 157.0), ("ake", 159.0, 176.0), ("-password-123", 179.0, 302.0)]), 138.0),
+        ] {
+            let end = l.words.last().map(|w| w.x + w.w).unwrap();
+            let hits = detect(&OcrResult { lines: vec![l] }, Categories::default());
+            assert_eq!(hits.len(), 1, "{hits:?}");
+            assert!(hits[0].x <= value && hits[0].x > value - 15.0, "starts at {} for {value}", hits[0].x);
+            assert!((hits[0].x + hits[0].w - end).abs() < 0.5, "{hits:?}");
+        }
+    }
+
+    #[test]
+    fn a_key_label_far_to_the_left_is_not_joined() {
+        let mut l = line(&["Secret", "key:", "abc123"]);
+        l.words[1].x += 200.0;
+        l.words[2].x += 200.0;
+        assert!(detect(&OcrResult { lines: vec![l] }, Categories::default()).is_empty());
+    }
+
+    #[test]
+    fn the_next_setting_is_not_the_rest_of_a_value() {
+        // Together the value and the line under it look like one long random key.
+        let mut ocr = stacked(&[&["DEV_JWT", "SECRET=made-up-va1ue-on1y"], &["DEVLOGLEVEL-debug"]]);
+        ocr.lines[1].words[0].y = ocr.lines[0].words[0].y + 25.0;
+        let hits = detect(&ocr, Categories::default());
+        assert!(line_untouched(&hits, &ocr.lines[1]), "{hits:?}");
+        assert_eq!(hits.len(), 1, "only the value itself: {hits:?}");
+    }
+
+    #[test]
     fn a_label_without_a_real_value_is_not_covered() {
         for words in [
             &["password:"][..],
@@ -1115,6 +1265,17 @@ mod tests {
             &["token", "ring", "network"],
             &["password_min_length:", "8"],
             &["secrets:", "abc123"],
+            &["key:", "abc123"],
+            &["Foreign", "key:", "user_id"],
+            &["PASSWORD", "MIN", "LENGTH=8"],
+            &["passport:", "abc123"],
+            &["passwords:", "abc123"],
+            &["maxtoken:", "4096"],
+            // A "-" is only the "=" of a .env line after a name in capitals, before a value that is not.
+            &["password-reset"],
+            &["PASSWORD-RESET"],
+            &["token-based"],
+            &["SECRET-"],
             &["passwords", "=", "abc123"],
             &["http://example.com/password", "abc123"],
         ] {
