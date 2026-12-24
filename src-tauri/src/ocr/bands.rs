@@ -15,6 +15,8 @@ use super::{Line, OcrEngine, OcrResult, Word};
 
 /// A piece is at most this many times the text height wide (about 12–20 characters).
 const PIECE_HEIGHTS: f32 = 9.0;
+/// A last piece narrower than this many text heights is too little for the engine to read.
+const MIN_PIECE_HEIGHTS: f32 = 2.5;
 /// Gaps at least this share of the text height split a band into runs (words).
 const WORD_GAP: f32 = 0.45;
 /// Runs narrower than this many text heights are left alone: short words the engine skipped
@@ -229,6 +231,13 @@ impl PieceReader<'_> {
         let mut edges = vec![run.0];
         edges.extend(cut_points(cols, run, (th * PIECE_HEIGHTS) as u32));
         edges.push(run.1);
+        // A last piece of a character or two often reads as nothing: share the last two pieces evenly.
+        if let [.., from, cut, to] = edges[..]
+            && ((to - cut) as f32) < th * MIN_PIECE_HEIGHTS
+        {
+            let at = edges.len() - 2;
+            edges[at] = cut_points(cols, (from, to), (to - from) * 3 / 5)[0];
+        }
         if edges.len() - 1 > self.budget {
             return Ok(None);
         }
@@ -522,6 +531,30 @@ mod tests {
         read_missed(&engine, &img, None, &mut found).unwrap();
         assert_eq!(found.lines.len(), 1);
         assert_eq!(found.lines[0].text, "x".repeat(36));
+    }
+
+    /// Reads like Picky but returns nothing for fewer than 3 glyphs, as Windows did with the last "o" of a value.
+    struct NoCrumbs(Picky);
+    impl OcrEngine for NoCrumbs {
+        fn recognize(&self, img: &RgbaImage, l: Option<&str>) -> Result<OcrResult, String> {
+            let read = self.0.recognize(img, l)?;
+            let glyphs: usize = read.lines.iter().map(|l| l.text.len()).sum();
+            Ok(if glyphs >= 3 { read } else { OcrResult::default() })
+        }
+        fn languages(&self) -> Result<Vec<OcrLanguage>, String> {
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn no_length_leaves_a_last_piece_too_short_to_read() {
+        for n in 12..60 {
+            let img = render(&[("x".repeat(n).as_str(), 10)], 600, 40, 20, 240);
+            let engine = NoCrumbs(Picky { limit: 100, seen: Default::default() });
+            let mut found = OcrResult::default();
+            read_missed(&engine, &img, None, &mut found).unwrap();
+            assert_eq!(found.lines[0].text, "x".repeat(n), "{n} glyphs");
+        }
     }
 
     /// Reads only images of one height: a piece another size or margin would have given.
