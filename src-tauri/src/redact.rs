@@ -616,7 +616,10 @@ fn almost_password(name: &str) -> bool {
 /// Whether `name`, the text before the `:` or `=` in word `k`, is a label, on its own or together with the
 /// words right before it: OCR reads the "_" of "SECRET_KEY" as a space, and people write "API key:".
 fn is_secret_label(words: &[Word], k: usize, name: &str) -> bool {
-    let clean = |t: &str| t.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '[' | ']' | '(' | ')')).to_string();
+    // A "_" is left at the start when OCR splits a name before it ("AWS _SECRET_ACCESS_KEY").
+    let clean = |t: &str| {
+        t.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '[' | ']' | '(' | ')')).trim_start_matches(['_', '-', '.']).to_string()
+    };
     let mut label = clean(name);
     if SECRET_LABEL.is_match(&label) || almost_password(&label) {
         return true;
@@ -661,20 +664,14 @@ fn secret_value_ok(value: &str) -> bool {
 }
 
 /// Values after a label such as `password:` or `DB_PASSWORD=`, with the label and the `:` or `=` left out
-/// of the box: the index of the word holding the value and the x where the value starts. The value is in the
+/// of the box: the first and last word holding the value and the x where the value starts. The value is in the
 /// same word ("DB_PASSWORD=x", `"secret":"x"`) or in the next one ("password: x", "password = x"). A label
 /// needs its `:` or `=`, so "Forgot password?" is not one, and a value far from its label is not its value.
-fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<(usize, f32)> {
+fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<(usize, usize, f32)> {
     // The value that starts `skip` characters into word `j`, or at the start of word `j` after a separator.
-    let value_at = |j: usize, skip: usize| -> Option<(usize, f32)> {
-        let w = words.get(j)?;
-        let value: String = w.text.chars().skip(skip).collect();
-        if used[j] || !secret_value_ok(&value) {
-            return None;
-        }
-        let n = w.text.chars().count().max(1) as f32;
-        // Half a character of margin, so a value that starts a little early in the box is still covered.
-        Some((j, if skip == 0 { w.x } else { (w.x + w.w * skip as f32 / n - 0.5 * w.w / n).max(w.x) }))
+    let value_at = |j: usize, skip: usize| -> Option<(usize, usize)> {
+        let value: String = words.get(j)?.text.chars().skip(skip).collect();
+        (!used[j] && secret_value_ok(&value)).then_some((j, skip))
     };
     let near = |a: usize, b: usize| words[b].x - (words[a].x + words[a].w) <= 3.0 * words[a].h.max(words[b].h);
     let mut out = Vec::new();
@@ -715,20 +712,28 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<(usize, f32)> {
             }
             None => None,
         };
-        out.extend(found);
-        // OCR sometimes puts a space after a "-" or "_" inside a value ("open-sesame- 77").
-        let mut last = found.map(|(j, _)| j);
-        while let Some(j) = last {
-            let joined = j + 1 < words.len() && !used[j + 1] && {
-                let (a, b) = (&words[j], &words[j + 1]);
-                let gap = (b.x - (a.x + a.w)) / a.h.max(b.h);
-                let dash = a.text.ends_with(['-', '_', '—', '–']) || b.text.starts_with(['-', '_', '—', '–']);
-                // Closer than any space: one run of text the engine gave as two words.
-                gap <= 0.3 || (dash && gap <= 1.0)
-            };
-            last = joined.then_some(j + 1);
-            out.extend(last.map(|n| (n, words[n].x)));
+        let Some((first, skip)) = found else { continue };
+        // OCR sometimes puts a space after a "-" or "_" inside a value ("open-sesame- 77"), or gives one run of
+        // text as several words, closer together than any space.
+        let mut last = first;
+        // Characters from the start of the value's first word, counting a space where there is one.
+        let mut chars = words[first].text.chars().count();
+        while last + 1 < words.len() && !used[last + 1] {
+            let (a, b) = (&words[last], &words[last + 1]);
+            let gap = (b.x - (a.x + a.w)) / a.h.max(b.h);
+            let dash = a.text.ends_with(['-', '_', '—', '–']) || b.text.starts_with(['-', '_', '—', '–']);
+            if !(gap <= 0.3 || (dash && gap <= 1.0)) {
+                break;
+            }
+            chars += b.text.chars().count() + usize::from(gap > 0.3);
+            last += 1;
         }
+        // Where the value starts is worked out over all those words: the box of each one alone can be well off
+        // (tesseract). Half a character of margin, so a value that starts a little early is still covered.
+        let w = &words[first];
+        let char_w = (words[last].x + words[last].w - w.x) / chars.max(1) as f32;
+        let x0 = if skip == 0 { w.x } else { (w.x + char_w * (skip as f32 - 0.5)).max(w.x) };
+        out.push((first, last, x0));
     }
     out
 }
@@ -920,10 +925,10 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
         }
         // Values after "password:" and the like, last of these so that what another category found stays.
         if cats.api_keys {
-            for (k, x0) in labelled_secret_hits(&line.words, used) {
-                let w = &line.words[k];
-                used[k] = true;
-                hits.push(Hit { category: Category::ApiKey, x: x0, y: w.y, w: w.x + w.w - x0, h: w.h });
+            for (first, last, x0) in labelled_secret_hits(&line.words, used) {
+                used[first..=last].fill(true);
+                let h = hit(Category::ApiKey, &line.words[first..=last].iter().collect::<Vec<_>>());
+                hits.push(Hit { x: x0, w: h.x + h.w - x0, ..h });
             }
         }
         if cats.phones {
@@ -1143,6 +1148,7 @@ mod tests {
             (&["API", "key:", "abc123"], 2),
             (&["KEY=not-a-real-secret-42"], 0),
             (&["AWSSECRETACCESSKEY=abc123"], 0),
+            (&["AWS", "_SECRET_ACCESS_KEY=abc123"], 1),
             (&["accessToken:", "abc123"], 1),
             (&["DBPASSIORD=abc123"], 0),
             (&["SMTPPASSWRD=abc123"], 0),
@@ -1198,6 +1204,27 @@ mod tests {
         // Without a dash at the split, the next word is other text.
         let (l, hits) = secret_hits(&["password:", "hunter2", "expires"]);
         assert!(hits.len() == 1 && !word_covered(&hits, &l.words[2]), "{hits:?}");
+    }
+
+    /// Words with the boxes OCR gave them, as (text, x, right edge).
+    fn boxed(words: &[(&str, f32, f32)]) -> Line {
+        let words: Vec<Word> = words.iter().map(|&(t, x, r)| Word { text: t.into(), x, y: 10.0, w: r - x, h: 16.0 }).collect();
+        Line { text: words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "), words }
+    }
+
+    #[test]
+    fn a_value_in_several_words_is_one_box_from_its_first_letter() {
+        // Boxes as tesseract gives them on env-dark-125.png: the first word reaches over part of the second.
+        for (l, value) in [
+            (boxed(&[("SMTP_PASSWORD=letmein_", 23.0, 272.0), ("please", 275.0, 292.0)]), 157.0),
+            (boxed(&[("DB_PASSWORD=f", 23.0, 157.0), ("ake", 159.0, 176.0), ("-password-123", 179.0, 302.0)]), 138.0),
+        ] {
+            let end = l.words.last().map(|w| w.x + w.w).unwrap();
+            let hits = detect(&OcrResult { lines: vec![l] }, Categories::default());
+            assert_eq!(hits.len(), 1, "{hits:?}");
+            assert!(hits[0].x <= value && hits[0].x > value - 15.0, "starts at {} for {value}", hits[0].x);
+            assert!((hits[0].x + hits[0].w - end).abs() < 0.5, "{hits:?}");
+        }
     }
 
     #[test]
