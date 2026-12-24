@@ -31,6 +31,10 @@ const MAX_BAND: u32 = 120;
 /// Pieces are enlarged so their text is about this tall: engines that need the main pass's
 /// upscaling need it here too.
 const PIECE_TEXT_HEIGHT: f32 = 40.0;
+/// How a piece is shown to the engine, as (text height, margin in text heights), until one gives text.
+/// Which piece Windows reads as nothing changes with size and margin, without a pattern that says which
+/// is best.
+const ATTEMPTS: [(f32, f32); 3] = [(PIECE_TEXT_HEIGHT, 0.5), (28.0, 1.5), (60.0, 0.5)];
 
 fn lum(p: &Rgba<u8>) -> f32 {
     0.2126 * p.0[0] as f32 + 0.7152 * p.0[1] as f32 + 0.0722 * p.0[2] as f32
@@ -111,13 +115,13 @@ pub(crate) fn cut_points(cols: &[u32], run: (u32, u32), max: u32) -> Vec<u32> {
     cuts
 }
 
-/// Dark text on a light background, enlarged to about PIECE_TEXT_HEIGHT: what the engines
+/// Dark text on a light background, enlarged to about `target` px: what the engines
 /// read best (the main pass gets there with its upscaling and its inverted pass).
-pub(crate) fn prepare_piece(mut piece: RgbaImage, bg: f32, text_height: f32) -> RgbaImage {
+pub(crate) fn prepare_piece(mut piece: RgbaImage, bg: f32, text_height: f32, target: f32) -> RgbaImage {
     if bg < 128.0 {
         image::imageops::invert(&mut piece);
     }
-    let f = (PIECE_TEXT_HEIGHT / text_height).clamp(1.0, 4.0);
+    let f = (target / text_height).clamp(1.0, 4.0);
     if f <= 1.0 {
         return piece;
     }
@@ -212,18 +216,31 @@ pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Opt
                 return Ok(());
             }
             budget -= edges.len() - 1;
-            let margin = (th / 2.0).ceil() as u32;
-            let read_piece = |l: u32, r: u32| -> Result<String, String> {
+            let read_piece = |l: u32, r: u32, budget: &mut usize| -> Result<String, String> {
                 let piece = image::imageops::crop_imm(img, l, band.0, r - l, band.1 - band.0).to_image();
-                let mut padded = RgbaImage::from_pixel(piece.width() + 2 * margin, piece.height() + 2 * margin, bg_px);
-                image::imageops::replace(&mut padded, &piece, margin as i64, margin as i64);
-                let read = engine.recognize(&prepare_piece(padded, bg, th), language)?;
-                Ok(read.lines.iter().flat_map(|ln| ln.text.chars()).filter(|c| !c.is_whitespace()).collect())
+                for (i, (target, pad)) in ATTEMPTS.into_iter().enumerate() {
+                    // The first attempt of a piece is already counted.
+                    if i > 0 {
+                        if *budget == 0 {
+                            break;
+                        }
+                        *budget -= 1;
+                    }
+                    let margin = (th * pad).ceil() as u32;
+                    let mut padded = RgbaImage::from_pixel(piece.width() + 2 * margin, piece.height() + 2 * margin, bg_px);
+                    image::imageops::replace(&mut padded, &piece, margin as i64, margin as i64);
+                    let read = engine.recognize(&prepare_piece(padded, bg, th, target), language)?;
+                    let text: String = read.lines.iter().flat_map(|ln| ln.text.chars()).filter(|c| !c.is_whitespace()).collect();
+                    if !text.is_empty() {
+                        return Ok(text);
+                    }
+                }
+                Ok(String::new())
             };
             // What each stretch of the run reads as: None where the engine gives nothing.
             let mut parts: Vec<(u32, u32, Option<String>)> = Vec::new();
             for pair in edges.windows(2) {
-                let part = read_piece(pair[0], pair[1])?;
+                let part = read_piece(pair[0], pair[1], &mut budget)?;
                 if !part.is_empty() {
                     parts.push((pair[0], pair[1], Some(part)));
                     continue;
@@ -233,7 +250,7 @@ pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Opt
                     budget -= 2;
                     let mid = cut_points(&cols, (pair[0], pair[1]), (pair[1] - pair[0]) * 2 / 3)[0];
                     for (a, b) in [(pair[0], mid), (mid, pair[1])] {
-                        let half = read_piece(a, b)?;
+                        let half = read_piece(a, b, &mut budget)?;
                         parts.push((a, b, (!half.is_empty()).then_some(half)));
                     }
                 } else {
@@ -256,6 +273,14 @@ pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Opt
                 words.extend(read);
             } else if uncovered(&cols, run, &spans(&mut read.iter())).0 < left_out {
                 replace_words(found, &old, read);
+            } else {
+                // Not better as a whole, but it may have the stretch the old words leave out.
+                let beside = |w: &Word| old_spans.iter().all(|s| w.x + w.w <= s.0 + th * 0.2 || s.1 - th * 0.2 <= w.x);
+                let extra: Vec<Word> = read.into_iter().filter(beside).collect();
+                let line = &mut found.lines[old[0].0];
+                line.words.extend(extra);
+                line.words.sort_by(|a, b| a.x.total_cmp(&b.x));
+                line.text = line.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
             }
         }
         if !words.is_empty() {
@@ -389,16 +414,16 @@ mod tests {
         let mut found = OcrResult::default();
         read_missed(&engine, &img, None, &mut found).unwrap();
         assert!(found.lines.is_empty());
-        // Only the long run was tried: each of its 3 pieces, and each one's two halves.
-        assert_eq!(engine.seen.lock().unwrap().len(), 9);
+        // Only the long run was tried: each of its 3 pieces, and each one's two halves, every way there is.
+        assert_eq!(engine.seen.lock().unwrap().len(), 9 * ATTEMPTS.len());
     }
 
-    /// Reads like Picky but returns nothing for the first piece and for its first half: like
-    /// Windows with the HF_TOKEN= of HF_TOKEN=hf_… (#30). Calls go piece 1, its halves, piece 2…
+    /// Reads like Picky but returns nothing for the first piece and for its first half, however they are
+    /// shown: like Windows with the HF_TOKEN= of HF_TOKEN=hf_… (#30). Calls go piece 1, its halves, piece 2…
     struct Blind(Picky);
     impl OcrEngine for Blind {
         fn recognize(&self, img: &RgbaImage, l: Option<&str>) -> Result<OcrResult, String> {
-            if self.0.seen.lock().unwrap().len() < 2 {
+            if self.0.seen.lock().unwrap().len() < 2 * ATTEMPTS.len() {
                 self.0.seen.lock().unwrap().push(img.width());
                 return Ok(OcrResult::default());
             }
@@ -434,6 +459,41 @@ mod tests {
         read_missed(&engine, &img, None, &mut found).unwrap();
         assert_eq!(found.lines.len(), 1);
         assert_eq!(found.lines[0].text, "x".repeat(36));
+    }
+
+    /// Reads only images of one height: a piece another size or margin would have given.
+    struct OneSize(Picky, u32);
+    impl OcrEngine for OneSize {
+        fn recognize(&self, img: &RgbaImage, l: Option<&str>) -> Result<OcrResult, String> {
+            let read = self.0.recognize(img, l)?;
+            Ok(if img.height() == self.1 { read } else { OcrResult::default() })
+        }
+        fn languages(&self) -> Result<Vec<OcrLanguage>, String> {
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn a_piece_read_as_nothing_is_shown_in_other_sizes() {
+        let img = render(&[("x".repeat(30).as_str(), 10)], 400, 40, 20, 240);
+        for (target, pad) in ATTEMPTS {
+            // Text 12 px high plus the margins, enlarged.
+            let height = ((12.0 + 2.0 * (12.0 * pad).ceil()) * (target / 12.0).min(4.0)).round() as u32;
+            let engine = OneSize(Picky { limit: 100, seen: Default::default() }, height);
+            let mut found = OcrResult::default();
+            read_missed(&engine, &img, None, &mut found).unwrap();
+            assert_eq!(found.lines.first().map(|l| l.text.clone()), Some("x".repeat(30)), "{target} {pad}");
+        }
+    }
+
+    #[test]
+    fn unreadable_text_costs_a_bounded_number_of_calls() {
+        let line = "x".repeat(100);
+        let lines: Vec<(&str, u32)> = (0..30).map(|i| (line.as_str(), 10 + 20 * i)).collect();
+        let img = render(&lines, 1000, 620, 20, 240);
+        let engine = Picky { limit: 0, seen: Default::default() };
+        read_missed(&engine, &img, None, &mut OcrResult::default()).unwrap();
+        assert!(engine.seen.lock().unwrap().len() <= MAX_PIECES, "{}", engine.seen.lock().unwrap().len());
     }
 
     /// The words of one line at y 10, as (text, x, width).
@@ -509,14 +569,14 @@ mod tests {
     #[test]
     fn pieces_become_dark_on_light_and_larger() {
         let dark = RgbaImage::from_pixel(20, 10, Rgba([30, 30, 30, 255]));
-        let p = prepare_piece(dark, 30.0, 10.0);
+        let p = prepare_piece(dark, 30.0, 10.0, 40.0);
         assert_eq!(p.dimensions(), (80, 40));
         assert_eq!(p.get_pixel(5, 5).0[0], 225);
         let light = RgbaImage::from_pixel(20, 10, Rgba([240, 240, 240, 255]));
-        assert_eq!(prepare_piece(light.clone(), 240.0, 10.0).get_pixel(5, 5).0[0], 240);
+        assert_eq!(prepare_piece(light.clone(), 240.0, 10.0, 40.0).get_pixel(5, 5).0[0], 240);
         // Large text is left at its size; tiny text is enlarged at most four times.
-        assert_eq!(prepare_piece(light.clone(), 240.0, 50.0).dimensions(), (20, 10));
-        assert_eq!(prepare_piece(light, 240.0, 5.0).dimensions(), (80, 40));
+        assert_eq!(prepare_piece(light.clone(), 240.0, 50.0, 40.0).dimensions(), (20, 10));
+        assert_eq!(prepare_piece(light, 240.0, 5.0, 40.0).dimensions(), (80, 40));
     }
 
     #[test]
@@ -572,7 +632,7 @@ mod fixture {
                 let m = (t / 2.0).ceil() as u32;
                 let mut padded = RgbaImage::from_pixel(piece.width() + 2 * m, piece.height() + 2 * m, *img.get_pixel(2, hf.0));
                 image::imageops::replace(&mut padded, &piece, m as i64, m as i64);
-                let res = engine.recognize(&prepare_piece(padded, bg, t), Some("en-US")).unwrap();
+                let res = engine.recognize(&prepare_piece(padded, bg, t, PIECE_TEXT_HEIGHT), Some("en-US")).unwrap();
                 format!("{l}..{r}: {:?}", res.lines.iter().map(|x| x.text.clone()).collect::<Vec<_>>())
             };
             let mut report = Vec::new();

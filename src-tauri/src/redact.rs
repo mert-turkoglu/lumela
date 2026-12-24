@@ -615,6 +615,10 @@ fn is_secret_label(words: &[Word], k: usize, name: &str) -> bool {
     if SECRET_LABEL.is_match(&label) || almost_password(&label) {
         return true;
     }
+    // "KEY=value" in capitals is a .env line, often one whose first part ("SECRET_") OCR did not read.
+    if label == "KEY" && words[k].text.contains("KEY=") {
+        return true;
+    }
     // Only the two-part names need the word before: "KEY" alone says nothing, "SECRET KEY" does.
     if !label.eq_ignore_ascii_case("key") || k == 0 {
         return false;
@@ -709,10 +713,13 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<(usize, f32)> {
         // OCR sometimes puts a space after a "-" or "_" inside a value ("open-sesame- 77").
         let mut last = found.map(|(j, _)| j);
         while let Some(j) = last {
-            let joined = j + 1 < words.len()
-                && !used[j + 1]
-                && (words[j].text.ends_with(['-', '_', '—', '–']) || words[j + 1].text.starts_with(['-', '_', '—', '–']))
-                && words[j + 1].x - (words[j].x + words[j].w) <= words[j].h.max(words[j + 1].h);
+            let joined = j + 1 < words.len() && !used[j + 1] && {
+                let (a, b) = (&words[j], &words[j + 1]);
+                let gap = (b.x - (a.x + a.w)) / a.h.max(b.h);
+                let dash = a.text.ends_with(['-', '_', '—', '–']) || b.text.starts_with(['-', '_', '—', '–']);
+                // Closer than any space: one run of text the engine gave as two words.
+                gap <= 0.3 || (dash && gap <= 1.0)
+            };
             last = joined.then_some(j + 1);
             out.extend(last.map(|n| (n, words[n].x)));
         }
@@ -1128,6 +1135,7 @@ mod tests {
             (&["SECRET", "KEY=abc123"], 1),
             (&["AWS", "SECRET", "ACCESS", "KEY=abc123"], 3),
             (&["API", "key:", "abc123"], 2),
+            (&["KEY=not-a-real-secret-42"], 0),
             (&["AWSSECRETACCESSKEY=abc123"], 0),
             (&["accessToken:", "abc123"], 1),
             (&["DBPASSIORD=abc123"], 0),

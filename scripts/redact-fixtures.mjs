@@ -217,7 +217,7 @@ for (const c of cases) {
     continue;
   }
   const scale = c.scale ?? 1;
-  const page = await browser.newPage({ deviceScaleFactor: scale, viewport: { width: 1000, height: 600 } });
+  const page = await browser.newPage({ deviceScaleFactor: scale, viewport: { width: 1000, height: 1200 } });
   await page.setContent(c.html);
   const { box, secrets, decoys } = await page.evaluate(() => {
     const r = document.body.firstElementChild.getBoundingClientRect();
