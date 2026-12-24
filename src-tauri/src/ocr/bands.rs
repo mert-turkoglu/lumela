@@ -24,7 +24,7 @@ const MIN_RUN_HEIGHTS: f32 = 6.0;
 /// wide (about four characters) is under none of them.
 const MIN_GAP_HEIGHTS: f32 = 2.5;
 /// Upper bound on the extra engine calls for one image.
-const MAX_PIECES: usize = 48;
+const MAX_PIECES: usize = 160;
 /// Bands outside this height are not text (rules, borders, pictures).
 const MIN_BAND: u32 = 6;
 const MAX_BAND: u32 = 120;
@@ -434,6 +434,76 @@ mod tests {
         read_missed(&engine, &img, None, &mut found).unwrap();
         assert_eq!(found.lines.len(), 1);
         assert_eq!(found.lines[0].text, "x".repeat(36));
+    }
+
+    /// The words of one line at y 10, as (text, x, width).
+    fn found_line(words: &[(&str, f32, f32)]) -> OcrResult {
+        let words: Vec<Word> = words.iter().map(|&(t, x, w)| Word { text: t.into(), x, y: 10.0, w, h: 12.0 }).collect();
+        OcrResult { lines: vec![Line { text: words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "), words }] }
+    }
+
+    #[test]
+    fn uncovered_ink_and_its_widest_stretch() {
+        // Glyphs of 2 columns with 1 between: ink at 0,1 3,4 6,7 9,10.
+        let cols: Vec<u32> = (0..12).map(|x| (x % 3 != 2) as u32).collect();
+        assert_eq!(uncovered(&cols, (0, 11), &[]), (8, 11));
+        assert_eq!(uncovered(&cols, (0, 11), &[(0.0, 11.0)]), (0, 0));
+        assert_eq!(uncovered(&cols, (0, 11), &[(3.0, 5.0)]), (6, 5));
+        // Two words with nothing but the gap between glyphs left out.
+        assert_eq!(uncovered(&cols, (0, 11), &[(0.0, 5.0), (6.0, 11.0)]), (0, 0));
+    }
+
+    #[test]
+    fn a_run_read_only_in_part_is_read_again_whole() {
+        // As Windows did with SECRET_KEY=not-a-real-secret-42: only the end of the run came back.
+        let img = render(&[("x".repeat(30).as_str(), 10)], 400, 40, 20, 240);
+        let engine = Picky { limit: 20, seen: Default::default() };
+        let mut found = found_line(&[("rea", 163.0, 40.0), ("ret-42", 210.0, 67.0)]);
+        read_missed(&engine, &img, None, &mut found).unwrap();
+        assert_eq!(found.lines.len(), 1, "{found:?}");
+        assert_eq!(found.lines[0].text, "x".repeat(30), "the new words take the place of the old ones");
+        assert_eq!((found.lines[0].words[0].x, found.lines[0].words[0].w), (10.0, 267.0));
+    }
+
+    #[test]
+    fn words_beside_a_run_read_in_part_stay_on_its_line() {
+        // "abc" and a long run on one line; the run was read in part.
+        let img = render(&[(format!("abc {}", "x".repeat(30)).as_str(), 10)], 400, 40, 20, 240);
+        let engine = Picky { limit: 20, seen: Default::default() };
+        let mut found = found_line(&[("abc", 10.0, 24.0), ("ret-42", 247.0, 67.0)]);
+        read_missed(&engine, &img, None, &mut found).unwrap();
+        assert_eq!(found.lines.len(), 1);
+        assert_eq!(found.lines[0].text, format!("abc {}", "x".repeat(30)));
+    }
+
+    #[test]
+    fn a_run_read_in_part_keeps_its_words_when_reading_again_does_not_help() {
+        let img = render(&[("x".repeat(30).as_str(), 10)], 400, 40, 20, 240);
+        let engine = Picky { limit: 0, seen: Default::default() };
+        let mut found = found_line(&[("ret-42", 210.0, 67.0)]);
+        read_missed(&engine, &img, None, &mut found).unwrap();
+        assert_eq!(found.lines[0].text, "ret-42");
+        assert!(!engine.seen.lock().unwrap().is_empty(), "it was tried");
+    }
+
+    #[test]
+    fn a_run_missing_only_a_character_or_two_is_not_read_again() {
+        let img = render(&[("x".repeat(30).as_str(), 10)], 400, 40, 20, 240);
+        let engine = Picky { limit: 100, seen: Default::default() };
+        // The first two glyphs (24 px of ink and gap) are outside the word's box.
+        let mut found = found_line(&[("almost-all", 28.0, 249.0)]);
+        read_missed(&engine, &img, None, &mut found).unwrap();
+        assert_eq!(found.lines[0].text, "almost-all");
+        assert!(engine.seen.lock().unwrap().is_empty(), "no engine call");
+    }
+
+    #[test]
+    fn a_word_that_reaches_outside_the_run_is_left_alone() {
+        let img = render(&[(format!("{} abcdefgh", "x".repeat(20)).as_str(), 10)], 400, 40, 20, 240);
+        let engine = Picky { limit: 100, seen: Default::default() };
+        let mut found = found_line(&[("across", 150.0, 130.0)]);
+        read_missed(&engine, &img, None, &mut found).unwrap();
+        assert_eq!(found.lines[0].text, "across");
     }
 
     #[test]

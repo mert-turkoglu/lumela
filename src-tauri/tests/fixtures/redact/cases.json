@@ -698,10 +698,7 @@
             169,
             16
           ]
-        ],
-        "known_misses": {
-          "windows": "Windows reads this line as rea I—sec ret—42, without its label"
-        }
+        ]
       },
       {
         "category": "api-key",
@@ -737,6 +734,801 @@
             109,
             8,
             16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "env-light.png",
+    "about": "A .env file in a light editor",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            110,
+            58,
+            131,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "not-a-real-secret-42",
+        "rects": [
+          [
+            103,
+            79,
+            154,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-value-only",
+        "rects": [
+          [
+            103,
+            100,
+            139,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Winter2026demo",
+        "rects": [
+          [
+            133,
+            142,
+            108,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "letmein_please",
+        "rects": [
+          [
+            126,
+            163,
+            108,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "keyboard-cat-demo",
+        "rects": [
+          [
+            133,
+            184,
+            131,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "example-only-not-real",
+        "rects": [
+          [
+            187,
+            226,
+            162,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "open-sesame-77",
+        "rects": [
+          [
+            110,
+            247,
+            108,
+            17
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "production",
+        "rects": [
+          [
+            87,
+            16,
+            77,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            57,
+            37,
+            31,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            95,
+            121,
+            39,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "8",
+        "rects": [
+          [
+            172,
+            205,
+            8,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "demo-shop",
+        "rects": [
+          [
+            87,
+            268,
+            69,
+            17
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "env-dark.png",
+    "about": "A .env file in a dark editor",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            110,
+            58,
+            131,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "not-a-real-secret-42",
+        "rects": [
+          [
+            103,
+            79,
+            154,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-value-only",
+        "rects": [
+          [
+            103,
+            100,
+            139,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Winter2026demo",
+        "rects": [
+          [
+            133,
+            142,
+            108,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "letmein_please",
+        "rects": [
+          [
+            126,
+            163,
+            108,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "keyboard-cat-demo",
+        "rects": [
+          [
+            133,
+            184,
+            131,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "example-only-not-real",
+        "rects": [
+          [
+            187,
+            226,
+            162,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "open-sesame-77",
+        "rects": [
+          [
+            110,
+            247,
+            108,
+            17
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "production",
+        "rects": [
+          [
+            87,
+            16,
+            77,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            57,
+            37,
+            31,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            95,
+            121,
+            39,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "8",
+        "rects": [
+          [
+            172,
+            205,
+            8,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "demo-shop",
+        "rects": [
+          [
+            87,
+            268,
+            69,
+            17
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "env-small.png",
+    "about": "A .env file in 12px text",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            97,
+            52,
+            112,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "not-a-real-secret-42",
+        "rects": [
+          [
+            91,
+            70,
+            132,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-value-only",
+        "rects": [
+          [
+            91,
+            88,
+            119,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Winter2026demo",
+        "rects": [
+          [
+            117,
+            124,
+            92,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "letmein_please",
+        "rects": [
+          [
+            110,
+            142,
+            92,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "keyboard-cat-demo",
+        "rects": [
+          [
+            117,
+            160,
+            112,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "example-only-not-real",
+        "rects": [
+          [
+            163,
+            196,
+            139,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "open-sesame-77",
+        "rects": [
+          [
+            97,
+            214,
+            92,
+            14
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "production",
+        "rects": [
+          [
+            77,
+            16,
+            66,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            51,
+            34,
+            26,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            84,
+            106,
+            33,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "8",
+        "rects": [
+          [
+            150,
+            178,
+            7,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "demo-shop",
+        "rects": [
+          [
+            77,
+            232,
+            59,
+            14
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "env-dark-125.png",
+    "about": "A .env file in a dark editor on a display scaled to 125%",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            138,
+            73,
+            164,
+            21
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "not-a-real-secret-42",
+        "rects": [
+          [
+            128,
+            99,
+            192,
+            21
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-value-only",
+        "rects": [
+          [
+            128,
+            125,
+            173,
+            21
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Winter2026demo",
+        "rects": [
+          [
+            167,
+            178,
+            135,
+            21
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "letmein_please",
+        "rects": [
+          [
+            157,
+            204,
+            135,
+            21
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "keyboard-cat-demo",
+        "rects": [
+          [
+            167,
+            230,
+            164,
+            21
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "example-only-not-real",
+        "rects": [
+          [
+            234,
+            283,
+            202,
+            21
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "open-sesame-77",
+        "rects": [
+          [
+            138,
+            309,
+            135,
+            21
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "production",
+        "rects": [
+          [
+            109,
+            20,
+            96,
+            21
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            71,
+            46,
+            38,
+            21
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            119,
+            151,
+            48,
+            21
+          ]
+        ]
+      },
+      {
+        "text": "8",
+        "rects": [
+          [
+            215,
+            256,
+            10,
+            21
+          ]
+        ]
+      },
+      {
+        "text": "demo-shop",
+        "rects": [
+          [
+            109,
+            335,
+            87,
+            21
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "env-light-150.png",
+    "about": "A .env file in a light editor on a display scaled to 150%",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            166,
+            87,
+            196,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "not-a-real-secret-42",
+        "rects": [
+          [
+            154,
+            119,
+            231,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-value-only",
+        "rects": [
+          [
+            154,
+            150,
+            208,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Winter2026demo",
+        "rects": [
+          [
+            200,
+            213,
+            162,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "letmein_please",
+        "rects": [
+          [
+            189,
+            245,
+            162,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "keyboard-cat-demo",
+        "rects": [
+          [
+            200,
+            276,
+            196,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "example-only-not-real",
+        "rects": [
+          [
+            281,
+            339,
+            242,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "open-sesame-77",
+        "rects": [
+          [
+            166,
+            371,
+            162,
+            26
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "production",
+        "rects": [
+          [
+            131,
+            24,
+            115,
+            26
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            85,
+            56,
+            46,
+            26
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            142,
+            182,
+            58,
+            26
+          ]
+        ]
+      },
+      {
+        "text": "8",
+        "rects": [
+          [
+            258,
+            308,
+            12,
+            26
+          ]
+        ]
+      },
+      {
+        "text": "demo-shop",
+        "rects": [
+          [
+            131,
+            402,
+            104,
+            26
           ]
         ]
       }

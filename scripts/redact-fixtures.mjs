@@ -63,11 +63,6 @@ const ENV = () => [
   ["ADMIN_TOKEN", S("api-key", "open-sesame-77")],
   ["APP_NAME", D("demo-shop")],
 ];
-const WINDOWS_LONG_LINE = {
-  windows: "Windows.Media.Ocr returns nothing for this KEY=value line, on the image as it is, "
-    + "inverted, grey, enlarged 1.5 to 3 times or cut out on its own",
-};
-
 const UI_ROWS = [
   ["Email:", S("email", "jane.doe@example.com")],
   ["Card:", S("credit-card", "4242 4242 4242 4242")],
@@ -88,8 +83,8 @@ const cases = [
     html: `<body style="margin:0;background:#1e1e1e">
       <pre style="font:14px/1.6 ${MONO_FONT};color:#d4d4d4;padding:16px 20px;margin:0;width:820px">` + [
         `<span style="color:#6a9955"># .env (example values)</span>`,
-        `<span style="color:#9cdcfe">ANTHROPIC_API_KEY</span>=${S("api-key", "sk-ant-api03-Qx7Wd2Lm9Rt4Kp8Vb3Nz", WINDOWS_LONG_LINE)}`,
-        `<span style="color:#9cdcfe">HF_TOKEN</span>=${S("api-key", "hf_Tq8Lm2Xv9Kd4Wp7Rb3Nc6Hz5Jf", WINDOWS_LONG_LINE)}`,
+        `<span style="color:#9cdcfe">ANTHROPIC_API_KEY</span>=${S("api-key", "sk-ant-api03-Qx7Wd2Lm9Rt4Kp8Vb3Nz")}`,
+        `<span style="color:#9cdcfe">HF_TOKEN</span>=${S("api-key", "hf_Tq8Lm2Xv9Kd4Wp7Rb3Nc6Hz5Jf")}`,
         `<span style="color:#9cdcfe">NPM_TOKEN</span>=${S("api-key", "npm_Vb3Nz7Qx2Wd9Lm4Rt8Kp6Hc5")}`,
         `<span style="color:#9cdcfe">ALERT_EMAIL</span>=${S("email", "ops@example.org")}`,
         `<span style="color:#9cdcfe">DB_HOST</span>=${S("ip-address", "172.16.4.20")}`,
@@ -177,7 +172,7 @@ const cases = [
         `# .env (made-up values)`,
         `DB_HOST=localhost`,
         `DB_PASSWORD=${S("api-key", "fake-password-123")}`,
-        `SECRET_KEY=${S("api-key", "not-a-real-secret-42", { windows: "Windows reads this line as rea I—sec ret—42, without its label" })}`,
+        `SECRET_KEY=${S("api-key", "not-a-real-secret-42")}`,
         `PASSWORD_MIN_LENGTH=${D("8")}`,
         ``,
         `# config.yml`,
@@ -194,6 +189,11 @@ const cases = [
   { file: "env-small.png", about: "A .env file in 12px text", html: envFile(ENV(), { size: 12 }) },
   { file: "env-dark-125.png", about: "A .env file in a dark editor on a display scaled to 125%", html: envFile(ENV(), DARK), scale: 1.25 },
   { file: "env-light-150.png", about: "A .env file in a light editor on a display scaled to 150%", html: envFile(ENV()), scale: 1.5 },
+  {
+    file: "env-long.png",
+    about: "A long .env file in small text, where many lines need a second reading",
+    html: envFile(["DEV", "STAGE", "PROD"].flatMap((p) => ENV().map(([k, v]) => [`${p}_${k}`, v])), { ...DARK, size: 12 }),
+  },
   {
     file: "wrapped.png",
     about: "A narrow column where an IBAN and a key wrap onto the next line",
