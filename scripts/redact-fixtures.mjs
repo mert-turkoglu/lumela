@@ -5,10 +5,11 @@
 // here is made up (public example IBANs, test card numbers, keys typed by hand).
 //
 // The PNGs are committed, so this only needs running when a case changes:
-//   node scripts/redact-fixtures.mjs
+//   node scripts/redact-fixtures.mjs          every case
+//   node scripts/redact-fixtures.mjs env-     only the files whose name starts with "env-"
 // Env: CHROME_PATH (defaults to the usual install for the platform).
 import { chromium } from "playwright-core";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const out = join(import.meta.dirname, "..", "src-tauri", "tests", "fixtures", "redact");
@@ -39,6 +40,29 @@ const S = (category, text, knownMisses) =>
   `<span data-secret="${category}"${knownMisses ? ` data-known-misses='${JSON.stringify(knownMisses)}'` : ""}>${text}</span>`;
 /** Marks text that looks a little like a secret but is not (a date, an order number): no box may land on it. */
 const D = (text) => `<span data-decoy>${text}</span>`;
+/** Fonts and colours of Windows' own editors and terminals: draw these cases on Windows. */
+const WINDOWS_MONO = `Consolas, 'Cascadia Mono', Menlo, monospace`;
+/** A .env file: [name, value], a secret value from S() or another setting's from D(). */
+const envFile = (items, { size = 14, bg = "#ffffff", fg = "#24292f", name = "#0550ae", font = WINDOWS_MONO, width = 640 } = {}) =>
+  `<body style="margin:0;background:${bg}">
+      <pre style="font:${size}px/1.5 ${font};color:${fg};padding:14px 18px;margin:0;width:${width}px">`
+  + items.map(([k, v]) => `<span style="color:${name}">${k}</span>=${v}`).join("\n") + `</pre></body>`;
+const DARK = { bg: "#1f1f1f", fg: "#ce9178", name: "#9cdcfe" };
+const ENV = () => [
+  ["NODE_ENV", D("production")],
+  ["PORT", D("8080")],
+  ["DB_PASSWORD", S("api-key", "fake-password-123")],
+  ["SECRET_KEY", S("api-key", "not-a-real-secret-42")],
+  ["JWT_SECRET", S("api-key", "made-up-value-only")],
+  ["LOG_LEVEL", D("debug")],
+  ["REDIS_PASSWORD", S("api-key", "Winter2026demo")],
+  ["SMTP_PASSWORD", S("api-key", "letmein_please")],
+  ["SESSION_SECRET", S("api-key", "keyboard-cat-demo")],
+  ["PASSWORD_MIN_LENGTH", D("8")],
+  ["AWS_SECRET_ACCESS_KEY", S("api-key", "example-only-not-real")],
+  ["ADMIN_TOKEN", S("api-key", "open-sesame-77")],
+  ["APP_NAME", D("demo-shop")],
+];
 const WINDOWS_LONG_LINE = {
   windows: "Windows.Media.Ocr returns nothing for this KEY=value line, on the image as it is, "
     + "inverted, grey, enlarged 1.5 to 3 times or cut out on its own",
@@ -165,6 +189,11 @@ const cases = [
         `  admin_password: ********`,
       ].join("\n") + `</pre></body>`,
   },
+  { file: "env-light.png", about: "A .env file in a light editor", html: envFile(ENV()) },
+  { file: "env-dark.png", about: "A .env file in a dark editor", html: envFile(ENV(), DARK) },
+  { file: "env-small.png", about: "A .env file in 12px text", html: envFile(ENV(), { size: 12 }) },
+  { file: "env-dark-125.png", about: "A .env file in a dark editor on a display scaled to 125%", html: envFile(ENV(), DARK), scale: 1.25 },
+  { file: "env-light-150.png", about: "A .env file in a light editor on a display scaled to 150%", html: envFile(ENV()), scale: 1.5 },
   {
     file: "wrapped.png",
     about: "A narrow column where an IBAN and a key wrap onto the next line",
@@ -177,8 +206,16 @@ const cases = [
 ];
 
 const browser = await chromium.launch({ executablePath, headless: true });
+// With a name prefix, the other cases keep the image and boxes they have.
+const only = process.argv[2] ?? "";
+const kept = only ? JSON.parse(readFileSync(join(out, "cases.json"), "utf8")) : [];
 const manifest = [];
 for (const c of cases) {
+  if (!c.file.startsWith(only)) {
+    const old = kept.find((k) => k.file === c.file);
+    if (old) manifest.push(old);
+    continue;
+  }
   const scale = c.scale ?? 1;
   const page = await browser.newPage({ deviceScaleFactor: scale, viewport: { width: 1000, height: 600 } });
   await page.setContent(c.html);

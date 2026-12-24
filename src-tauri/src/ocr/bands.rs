@@ -5,6 +5,9 @@
 //! runs read fine. So: find the runs of ink that no recognised word covers, cut each into
 //! pieces of a few characters at the gaps between glyphs, read the pieces one by one and join
 //! what they say back into one word.
+//!
+//! Other runs it reads only in part: `SECRET_KEY=not-a-real-secret-42` came back as "rea I—sec
+//! ret—42", without the label that says it is a secret. Those are read again whole.
 
 use image::{Rgba, RgbaImage};
 
@@ -17,6 +20,9 @@ const WORD_GAP: f32 = 0.45;
 /// Runs narrower than this many text heights are left alone: short words the engine skipped
 /// are rarely secrets, and reading them costs a call each.
 const MIN_RUN_HEIGHTS: f32 = 6.0;
+/// A run some words do cover is read again when a stretch of it at least this many text heights
+/// wide (about four characters) is under none of them.
+const MIN_GAP_HEIGHTS: f32 = 2.5;
 /// Upper bound on the extra engine calls for one image.
 const MAX_PIECES: usize = 48;
 /// Bands outside this height are not text (rules, borders, pictures).
@@ -123,8 +129,44 @@ fn overlaps_x(w: &Word, top: f32, bottom: f32, l: f32, r: f32) -> bool {
     w.y < bottom && top < w.y + w.h && w.x < r && l < w.x + w.w
 }
 
-/// Reads the long runs of ink that no word of `found` covers piece by piece, and adds a line
-/// for each band where that gave text. Pieces are cut at the gaps between glyphs and read
+/// How much of a run's ink, in columns, is under none of `words`, and the widest such stretch.
+/// Gaps between glyphs are part of a stretch, blank columns at its ends are not.
+pub(crate) fn uncovered(cols: &[u32], run: (u32, u32), words: &[(f32, f32)]) -> (u32, u32) {
+    let (mut total, mut widest) = (0, 0);
+    let mut stretch: Option<(u32, u32)> = None;
+    for x in run.0..run.1 {
+        let mid = x as f32 + 0.5;
+        if words.iter().any(|w| w.0 <= mid && mid <= w.1) {
+            stretch = None;
+        } else if cols[x as usize] > 0 {
+            total += 1;
+            let s = stretch.get_or_insert((x, x + 1));
+            s.1 = x + 1;
+            widest = widest.max(s.1 - s.0);
+        }
+    }
+    (total, widest)
+}
+
+/// Puts the words read for a run in place of the ones the engine gave for part of it, in the
+/// line they were in, so a label or value next to the run stays on the same line.
+fn replace_words(found: &mut OcrResult, old: &[(usize, usize)], new: Vec<Word>) {
+    let at = old[0].0;
+    for &(l, k) in old.iter().rev() {
+        found.lines[l].words.remove(k);
+    }
+    let line = &mut found.lines[at];
+    line.words.extend(new);
+    line.words.sort_by(|a, b| a.x.total_cmp(&b.x));
+    for line in &mut found.lines {
+        line.text = line.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
+    }
+    found.lines.retain(|l| !l.words.is_empty());
+}
+
+/// Reads the long runs of ink that the words of `found` leave out, whole or in part, piece by
+/// piece. A run no word covers gives a line of its own; one that was read in part gets the new
+/// words in place of the old when they cover more of it. Pieces are cut at the gaps between glyphs and read
 /// with a margin of background around them.
 pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Option<&str>, found: &mut OcrResult) -> Result<(), String> {
     let (w, h) = img.dimensions();
@@ -141,10 +183,27 @@ pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Opt
         let mut words = Vec::new();
         for run in runs(&cols, ((th * WORD_GAP).round() as u32).max(2)) {
             let (l, r) = (run.0 as f32, run.1 as f32);
-            if r - l < th * MIN_RUN_HEIGHTS
-                || found.lines.iter().flat_map(|ln| &ln.words).any(|wd| overlaps_x(wd, band.0 as f32, band.1 as f32, l, r))
-            {
+            if r - l < th * MIN_RUN_HEIGHTS {
                 continue;
+            }
+            // The words that already cover part of the run, as (line, word).
+            let old: Vec<(usize, usize)> = found
+                .lines
+                .iter()
+                .enumerate()
+                .flat_map(|(i, ln)| ln.words.iter().enumerate().map(move |(k, wd)| (i, k, wd)))
+                .filter(|(_, _, wd)| overlaps_x(wd, band.0 as f32, band.1 as f32, l, r))
+                .map(|(i, k, _)| (i, k))
+                .collect();
+            let spans = |words: &mut dyn Iterator<Item = &Word>| words.map(|w| (w.x, w.x + w.w)).collect::<Vec<_>>();
+            let old_spans = spans(&mut old.iter().map(|&(i, k)| &found.lines[i].words[k]));
+            let (left_out, widest) = uncovered(&cols, run, &old_spans);
+            if !old.is_empty() {
+                // A word that reaches well outside the run is not only this run's text: leave it.
+                let own = old_spans.iter().all(|s| s.0 >= l - th && s.1 <= r + th);
+                if !own || (widest as f32) < th * MIN_GAP_HEIGHTS {
+                    continue;
+                }
             }
             let mut edges = vec![run.0];
             edges.extend(cut_points(&cols, run, (th * PIECE_HEIGHTS) as u32));
@@ -184,10 +243,19 @@ pub(crate) fn read_missed(engine: &dyn OcrEngine, img: &RgbaImage, language: Opt
             // Stretches read in a row form one word. A stretch read as nothing splits the word
             // there: on Windows that is typically the KEY= part of KEY=value, while the value,
             // the secret, reads fine (#30).
-            for group in parts.split(|p| p.2.is_none()).filter(|g| !g.is_empty()) {
-                let (gl, gr) = (group[0].0 as f32, group[group.len() - 1].1 as f32);
-                let text: String = group.iter().filter_map(|p| p.2.as_deref()).collect();
-                words.push(Word { text, x: gl, y: band.0 as f32, w: gr - gl, h: th });
+            let read: Vec<Word> = parts
+                .split(|p| p.2.is_none())
+                .filter(|g| !g.is_empty())
+                .map(|group| {
+                    let (gl, gr) = (group[0].0 as f32, group[group.len() - 1].1 as f32);
+                    let text: String = group.iter().filter_map(|p| p.2.as_deref()).collect();
+                    Word { text, x: gl, y: band.0 as f32, w: gr - gl, h: th }
+                })
+                .collect();
+            if old.is_empty() {
+                words.extend(read);
+            } else if uncovered(&cols, run, &spans(&mut read.iter())).0 < left_out {
+                replace_words(found, &old, read);
             }
         }
         if !words.is_empty() {
