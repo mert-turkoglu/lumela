@@ -57,20 +57,37 @@ fn ink_map(img: &RgbaImage, bg: f32) -> Vec<bool> {
 
 /// Horizontal bands of rows that hold ink: (top, bottom exclusive).
 pub(crate) fn text_bands(ink: &[bool], w: u32, h: u32) -> Vec<(u32, u32)> {
-    let row_ink = |y: u32| ink[(y * w) as usize..((y + 1) * w) as usize].iter().filter(|b| **b).count();
-    let mut bands = Vec::new();
+    let row = |y: u32| &ink[(y * w) as usize..((y + 1) * w) as usize];
+    let mut streaks: Vec<(u32, u32)> = Vec::new();
     let mut start = None;
     for y in 0..=h {
-        let on = y < h && row_ink(y) >= 2;
+        let on = y < h && row(y).iter().filter(|b| **b).count() >= 2;
         match (on, start) {
             (true, None) => start = Some(y),
             (false, Some(s)) => {
-                if (MIN_BAND..=MAX_BAND).contains(&(y - s)) {
-                    bands.push((s, y));
-                }
+                streaks.push((s, y));
                 start = None;
             }
             _ => {}
+        }
+    }
+    // In small text a blank row separates "_" from the letters. Without it, SECRET_KEY=value is two runs.
+    // A longer line there is an underline or a border, not a character.
+    let underscores = |s: (u32, u32), th: u32| {
+        let longest = (s.0..s.1).flat_map(|y| row(y).split(|b| !b).map(|r| r.len())).max().unwrap_or(0);
+        s.1 - s.0 <= (th / 5).max(1) && longest as u32 <= th * 2
+    };
+    let mut bands: Vec<(u32, u32)> = Vec::new();
+    for s in streaks {
+        if let Some(b) = bands.last_mut() {
+            let th = b.1 - b.0;
+            if s.0 - b.1 <= (th / 5).max(1) && underscores(s, th) {
+                b.1 = s.1;
+                continue;
+            }
+        }
+        if (MIN_BAND..=MAX_BAND).contains(&(s.1 - s.0)) {
+            bands.push(s);
         }
     }
     bands
@@ -385,6 +402,26 @@ mod tests {
         // Two words of two glyphs: 10..25, then 10 px for the space: 38..53.
         assert_eq!(runs(&cols, 5), vec![(10, 25), (38, 53)]);
         assert_eq!(runs(&cols, 1).len(), 4);
+    }
+
+    #[test]
+    fn an_underscore_below_the_letters_is_part_of_the_line() {
+        // Two runs of glyphs with a "_" between them, one blank row under the letters.
+        let draw = |from: u32, to: u32| {
+            let mut img = render(&[("xxxx xxxx", 10)], 200, 40, 20, 240);
+            for x in from..to {
+                img.put_pixel(x, 23, Rgba([20, 20, 20, 255]));
+            }
+            img
+        };
+        // Glyphs at 10..43 and 56..89.
+        let img = draw(45, 54);
+        let ink = ink_map(&img, background(&img));
+        assert_eq!(text_bands(&ink, 200, 40), vec![(10, 24)]);
+        assert_eq!(runs(&column_ink(&ink, 200, (10, 24)), 6), vec![(10, 89)], "one run, as in SECRET_KEY");
+        // An underline is not a character: the words stay apart.
+        let img = draw(10, 89);
+        assert_eq!(text_bands(&ink_map(&img, background(&img)), 200, 40), vec![(10, 22)]);
     }
 
     #[test]

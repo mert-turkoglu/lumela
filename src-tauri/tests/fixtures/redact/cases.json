@@ -1535,6 +1535,467 @@
     ]
   },
   {
+    "file": "env-long.png",
+    "about": "A long .env file in small text, where many lines need a second reading",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            124,
+            52,
+            112,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "not-a-real-secret-42",
+        "rects": [
+          [
+            117,
+            70,
+            132,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-value-only",
+        "rects": [
+          [
+            117,
+            88,
+            119,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Winter2026demo",
+        "rects": [
+          [
+            143,
+            124,
+            92,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "letmein_please",
+        "rects": [
+          [
+            137,
+            142,
+            92,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "keyboard-cat-demo",
+        "rects": [
+          [
+            143,
+            160,
+            112,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "example-only-not-real",
+        "rects": [
+          [
+            190,
+            196,
+            139,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "open-sesame-77",
+        "rects": [
+          [
+            124,
+            214,
+            92,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            137,
+            286,
+            112,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "not-a-real-secret-42",
+        "rects": [
+          [
+            130,
+            304,
+            132,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-value-only",
+        "rects": [
+          [
+            130,
+            322,
+            119,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Winter2026demo",
+        "rects": [
+          [
+            157,
+            358,
+            92,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "letmein_please",
+        "rects": [
+          [
+            150,
+            376,
+            92,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "keyboard-cat-demo",
+        "rects": [
+          [
+            157,
+            394,
+            112,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "example-only-not-real",
+        "rects": [
+          [
+            203,
+            430,
+            139,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "open-sesame-77",
+        "rects": [
+          [
+            137,
+            448,
+            92,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            130,
+            520,
+            112,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "not-a-real-secret-42",
+        "rects": [
+          [
+            124,
+            538,
+            132,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-value-only",
+        "rects": [
+          [
+            124,
+            556,
+            119,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Winter2026demo",
+        "rects": [
+          [
+            150,
+            592,
+            92,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "letmein_please",
+        "rects": [
+          [
+            143,
+            610,
+            92,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "keyboard-cat-demo",
+        "rects": [
+          [
+            150,
+            628,
+            112,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "example-only-not-real",
+        "rects": [
+          [
+            196,
+            664,
+            139,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "open-sesame-77",
+        "rects": [
+          [
+            130,
+            682,
+            92,
+            14
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "production",
+        "rects": [
+          [
+            104,
+            16,
+            66,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            77,
+            34,
+            26,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            110,
+            106,
+            33,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "8",
+        "rects": [
+          [
+            176,
+            178,
+            7,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "demo-shop",
+        "rects": [
+          [
+            104,
+            232,
+            59,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "production",
+        "rects": [
+          [
+            117,
+            250,
+            66,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            91,
+            268,
+            26,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            124,
+            340,
+            33,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "8",
+        "rects": [
+          [
+            190,
+            412,
+            7,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "demo-shop",
+        "rects": [
+          [
+            117,
+            466,
+            59,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "production",
+        "rects": [
+          [
+            110,
+            484,
+            66,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            84,
+            502,
+            26,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            117,
+            574,
+            33,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "8",
+        "rects": [
+          [
+            183,
+            646,
+            7,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "demo-shop",
+        "rects": [
+          [
+            110,
+            700,
+            59,
+            14
+          ]
+        ]
+      }
+    ]
+  },
+  {
     "file": "wrapped.png",
     "about": "A narrow column where an IBAN and a key wrap onto the next line",
     "secrets": [
