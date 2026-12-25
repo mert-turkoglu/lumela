@@ -71,6 +71,11 @@ const UI_ROWS = [
   ["IBAN:", S("iban", "GB82 WEST 1234 5698 7654 32")],
 ];
 
+// A terminal `cols` characters wide that breaks lines anywhere, as terminals do.
+const terminal = (cols, lines) => `<body style="margin:0;background:#0c0c0c">
+  <div style="font:14px/1.4 ${MONO_FONT};color:#cccccc;padding:14px 16px;width:${cols}ch;white-space:pre-wrap;word-break:break-all">` +
+  lines.join("\n") + `</div></body>`;
+
 const cases = [
   {
     file: "small-text.png",
@@ -202,6 +207,32 @@ const cases = [
         <p style="margin:0 0 12px">Pay to IBAN ${S("iban", "DE89 3704 0044 0532 0130 00")} by Friday.</p>
         <p style="margin:0">Token: ${S("api-key", "a8F3kQ9zTm2Xv7TqB7nP4wRt5YcE6uHs")}</p>
       </div></body>`,
+  },
+  ...[["wrap-terminal.png", 1], ["wrap-terminal-150.png", 1.5]].map(([file, scale]) => ({
+    file,
+    scale,
+    about: `A narrow terminal at ${scale * 100}% where passwords and keys go on over the next lines, with nothing in front of them`,
+    // 44 characters wide. No line that wraps is followed by more output that could pass as its rest.
+    html: terminal(44, [
+      "user@demo:~$ cat settings",
+      `DB_HOST=${D("localhost")}`,
+      `DB_PASSWORD=${S("api-key", "correct-horse-battery-staple-but-made-up")}`,
+      `LOG_LEVEL=${D("debug")}`,
+      `SESSION_SECRET=${S("api-key", "this-is-a-very-long-made-up-secret-that-needs-three-lines-in-a-narrow-window")}`,
+      D("APP_NAME=demo-shop"),
+      `API_KEY=${S("api-key", "sk-live-9fJ2kXm8QpRt5vXz7aBcQ3WdfakeKeyvalue")}`,
+      `# ${D("end of file")}`,
+      "user@demo:~$",
+    ]),
+  })),
+  {
+    file: "wrap-curl.png",
+    about: "A curl command in a dark terminal with a quoted password that goes on over the next line, and output after it",
+    html: terminal(44, [
+      `$ curl -d "password=${S("api-key", "open-sesame-fake-password-77")}" ${D("https://example.com")}`,
+      D("Connected to the server"),
+      D("Done"),
+    ]),
   },
 ];
 
