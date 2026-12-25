@@ -2036,5 +2036,315 @@
         ]
       }
     ]
+  },
+  {
+    "file": "wrap-terminal.png",
+    "about": "A narrow terminal at 100% where passwords and keys go on over the next lines, with nothing in front of them",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "correct-horse-battery-staple-but-made-up",
+        "rects": [
+          [
+            117,
+            54,
+            270,
+            16
+          ],
+          [
+            16,
+            74,
+            67,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "this-is-a-very-long-made-up-secret-that-needs-three-lines-in-a-narrow-window",
+        "rects": [
+          [
+            142,
+            113,
+            244,
+            16
+          ],
+          [
+            16,
+            133,
+            371,
+            16
+          ],
+          [
+            16,
+            152,
+            25,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "s",
+        "rects": [
+          [
+            83,
+            191,
+            8,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "k-live-9fJ2kXm8QpRt5vXz7aBcQ3WdfakeKeyvalue",
+        "rects": [
+          [
+            92,
+            191,
+            287,
+            16
+          ],
+          [
+            16,
+            211,
+            76,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "localhost",
+        "rects": [
+          [
+            83,
+            35,
+            76,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            100,
+            93,
+            42,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "APP_NAME=demo-shop",
+        "rects": [
+          [
+            16,
+            172,
+            152,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "end of file",
+        "rects": [
+          [
+            33,
+            231,
+            93,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "wrap-terminal-150.png",
+    "about": "A narrow terminal at 150% where passwords and keys go on over the next lines, with nothing in front of them",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "correct-horse-battery-staple-but-made-up",
+        "rects": [
+          [
+            176,
+            81,
+            405,
+            24
+          ],
+          [
+            24,
+            111,
+            101,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "this-is-a-very-long-made-up-secret-that-needs-three-lines-in-a-narrow-window",
+        "rects": [
+          [
+            214,
+            169,
+            367,
+            24
+          ],
+          [
+            24,
+            199,
+            556,
+            24
+          ],
+          [
+            24,
+            228,
+            38,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "s",
+        "known_misses": {
+          "windows": "reads the line without its first 9 characters"
+        },
+        "rects": [
+          [
+            125,
+            287,
+            13,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "k-live-9fJ2kXm8QpRt5vXz7aBcQ3WdfakeKeyvalue",
+        "rects": [
+          [
+            138,
+            287,
+            430,
+            24
+          ],
+          [
+            24,
+            316,
+            114,
+            24
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "localhost",
+        "rects": [
+          [
+            125,
+            52,
+            114,
+            24
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            150,
+            140,
+            63,
+            24
+          ]
+        ]
+      },
+      {
+        "text": "APP_NAME=demo-shop",
+        "rects": [
+          [
+            24,
+            258,
+            228,
+            24
+          ]
+        ]
+      },
+      {
+        "text": "end of file",
+        "rects": [
+          [
+            49,
+            346,
+            139,
+            24
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "wrap-curl.png",
+    "about": "A curl command in a dark terminal with a quoted password that goes on over the next line, and output after it",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "open-sesame-fake-password-77",
+        "rects": [
+          [
+            185,
+            15,
+            202,
+            16
+          ],
+          [
+            16,
+            35,
+            34,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "https://example.com",
+        "rects": [
+          [
+            67,
+            35,
+            160,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Connected to the server",
+        "rects": [
+          [
+            16,
+            54,
+            194,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Done",
+        "rects": [
+          [
+            16,
+            74,
+            34,
+            16
+          ]
+        ]
+      }
+    ]
   }
 ]

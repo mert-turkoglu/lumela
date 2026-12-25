@@ -410,6 +410,89 @@ fn wraps_onto(a: &Word, b: &Word) -> bool {
     b.y > a.y && gap >= -h * 0.2 && gap <= h * 1.5 && b.x < a.x
 }
 
+/// Whether line `i` runs to the edge its text wraps at: no line of the same block reaches further. The block is
+/// the lines above and below without a large gap between them, leaving out other columns (`left` is where this
+/// one starts). A line of a few words says nothing about an edge, so it does not count.
+/// `Some(true)` when another line ends at the same place, so there really is an edge there.
+fn runs_to_the_edge(lines: &[Line], i: usize, left: f32) -> Option<bool> {
+    let words = &lines[i].words;
+    let (first, last) = (words.first()?, words.last()?);
+    let right = last.x + last.w;
+    let chars = words.iter().map(|w| w.text.chars().count() + 1).sum::<usize>() - 1;
+    if chars < 20 {
+        return None;
+    }
+    let char_w = (right - first.x) / chars as f32;
+    let mut shared = false;
+    let mut reaches_further = |order: &mut dyn Iterator<Item = usize>| {
+        let mut prev = last;
+        for l in order.map(|k| &lines[k].words) {
+            let (Some(start), Some(end)) = (l.first(), l.last()) else { continue };
+            let h = prev.h.max(start.h);
+            if start.x >= right || start.x < left - 3.0 * h {
+                continue;
+            }
+            // Up to one empty line in between.
+            if (start.y - (prev.y + prev.h)).max(prev.y - (start.y + start.h)) > 4.0 * h {
+                return false;
+            }
+            if end.x + end.w > right + 1.5 * char_w {
+                return true;
+            }
+            shared |= end.x + end.w > right - 1.5 * char_w;
+            prev = start;
+        }
+        false
+    };
+    let further = reaches_further(&mut (0..i).rev()) || reaches_further(&mut (i + 1..lines.len()));
+    (!further).then_some(shared)
+}
+
+/// Text that starts something new under a secret: a setting ("LOG_LEVEL=debug", `"user":`, "APP_NAME" with its
+/// "=" lost), a prompt ("$", "user@demo:~$", "C:\>"), a comment, a path, a link or a bracket.
+fn starts_something_new(text: &str) -> bool {
+    static NEW: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            // "name=value" and "name:", but not the "=" base64 ends with ("Zm9v==").
+            r#"^["']?[A-Za-z_][\w.-]*["']?(?::|=+[^=])"#,
+            r"|^[A-Z][A-Z0-9]*_[A-Z]|^[A-Z][A-Z_]{3,}[-=–—][a-z]",
+            r"|^\[?[\w.-]+@[\w.-]+|^~|^\(|^#|^//|^--",
+        ))
+        .unwrap()
+    });
+    !text.chars().any(char::is_alphanumeric) || NEW.is_match(text)
+}
+
+/// The last word of the rest of a secret, when the secret that ends line `i` goes on at the start of the next
+/// line: the first line runs to the edge and the next one starts with text that is not something of its own.
+/// Unlike a key found by its looks, the rest can be anything here ("staple", "42").
+fn wrapped_rest(lines: &[Line], i: usize) -> Option<usize> {
+    let (la, lb) = (&lines[i].words, &lines[i + 1].words);
+    let (a, b) = (la.last()?, lb.first()?);
+    let closing = |t: &str| t.trim_end_matches([',', ';', ')', '}']).ends_with(['"', '\'', '`']);
+    let h = a.h.max(b.h);
+    // At the start of the line (or further left, for an indented one), or in a column of its own under itself.
+    let flush = b.x <= la[0].x + 0.5 * h;
+    let hanging = !flush && (b.x - a.x).abs() <= 0.5 * h;
+    let gap = b.y - (a.y + a.h);
+    let under = (flush || hanging) && b.y > a.y && gap >= -0.2 * h && gap <= 1.5 * h;
+    if !under || closing(&a.text) || starts_something_new(&b.text) {
+        return None;
+    }
+    let sure_edge = runs_to_the_edge(lines, i, la[0].x.min(b.x))?;
+    let end = value_end(lb, 0, &[]);
+    // The quote that closes the value is proof enough, whatever comes after it.
+    if closing(&b.text) && !b.text.starts_with(['"', '\'', '`']) {
+        return Some(0);
+    }
+    // One word like "Copy" or "Cancel" is more likely a button or a message than the rest of a secret, unless
+    // other lines wrap at the same edge.
+    let mut chars = b.text.chars();
+    let capitalised = chars.next().is_some_and(char::is_uppercase) && b.text.chars().count() > 2 && chars.all(char::is_lowercase);
+    let alone = end + 1 == lb.len();
+    (alone && (sure_edge || !capitalised) && (!hanging || looks_random(&b.text))).then_some(end)
+}
+
 /// An email address OCR split into touching pieces ("ops@examp", "le.", "org"): the index of
 /// the last piece, when `words[k]` has the `@` and joining it with the next one or two pieces,
 /// each right against the one before, makes a whole address.
@@ -663,6 +746,27 @@ fn secret_value_ok(value: &str) -> bool {
         && !matches!(lower.as_str(), "null" | "none" | "nil" | "undefined" | "true" | "false" | "redacted")
 }
 
+/// The last word of a value that starts in word `first`. OCR sometimes puts a space after a "-" or "_" inside a
+/// value ("open-sesame- 77"), or gives one run of text as several words, closer together than any space.
+fn value_end(words: &[Word], first: usize, used: &[bool]) -> usize {
+    let mut last = first;
+    while last + 1 < words.len() && !used.get(last + 1).is_some_and(|&u| u) {
+        let (a, b) = (&words[last], &words[last + 1]);
+        let gap = word_gap(a, b);
+        let dash = a.text.ends_with(['-', '_', '—', '–']) || b.text.starts_with(['-', '_', '—', '–']);
+        if !(gap <= 0.3 || (dash && gap <= 1.0)) {
+            break;
+        }
+        last += 1;
+    }
+    last
+}
+
+/// The space between two words on a line, in line heights.
+fn word_gap(a: &Word, b: &Word) -> f32 {
+    (b.x - (a.x + a.w)) / a.h.max(b.h)
+}
+
 /// Values after a label such as `password:` or `DB_PASSWORD=`, with the label and the `:` or `=` left out
 /// of the box: the first and last word holding the value and the x where the value starts. The value is in the
 /// same word ("DB_PASSWORD=x", `"secret":"x"`) or in the next one ("password: x", "password = x"). A label
@@ -713,21 +817,10 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<(usize, usize, f32
             None => None,
         };
         let Some((first, skip)) = found else { continue };
-        // OCR sometimes puts a space after a "-" or "_" inside a value ("open-sesame- 77"), or gives one run of
-        // text as several words, closer together than any space.
-        let mut last = first;
+        let last = value_end(words, first, used);
         // Characters from the start of the value's first word, counting a space where there is one.
-        let mut chars = words[first].text.chars().count();
-        while last + 1 < words.len() && !used[last + 1] {
-            let (a, b) = (&words[last], &words[last + 1]);
-            let gap = (b.x - (a.x + a.w)) / a.h.max(b.h);
-            let dash = a.text.ends_with(['-', '_', '—', '–']) || b.text.starts_with(['-', '_', '—', '–']);
-            if !(gap <= 0.3 || (dash && gap <= 1.0)) {
-                break;
-            }
-            chars += b.text.chars().count() + usize::from(gap > 0.3);
-            last += 1;
-        }
+        let chars = words[first..=last].iter().map(|w| w.text.chars().count()).sum::<usize>()
+            + words[first..=last].windows(2).filter(|p| word_gap(&p[0], &p[1]) > 0.3).count();
         // Where the value starts is worked out over all those words: the box of each one alone can be well off
         // (tesseract). Half a character of margin, so a value that starts a little early is still covered.
         let w = &words[first];
@@ -842,6 +935,8 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
     let mut hits = Vec::new();
     // Per line, which words are covered by an API key hit (used to follow wrapped keys).
     let mut key_words: Vec<Vec<bool>> = Vec::with_capacity(ocr.lines.len());
+    // Lines that end with the value of a label ("DB_PASSWORD=…"), or with more of one.
+    let mut ends_in_value = vec![false; ocr.lines.len()];
     // Per line, which words are already covered by any hit.
     let mut used_lines: Vec<Vec<bool>> = ocr.lines.iter().map(|l| vec![false; l.words.len()]).collect();
 
@@ -880,7 +975,7 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
         }
     }
 
-    for (line, used) in ocr.lines.iter().zip(used_lines.iter_mut()) {
+    for (i, (line, used)) in ocr.lines.iter().zip(used_lines.iter_mut()).enumerate() {
         let mut keys = vec![false; line.words.len()];
         if cats.credit_cards {
             let runs = card_hits(&line.words, used);
@@ -927,6 +1022,7 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
         if cats.api_keys {
             for (first, last, x0) in labelled_secret_hits(&line.words, used) {
                 used[first..=last].fill(true);
+                ends_in_value[i] |= last + 1 == line.words.len();
                 let h = hit(Category::ApiKey, &line.words[first..=last].iter().collect::<Vec<_>>());
                 hits.push(Hit { x: x0, w: h.x + h.w - x0, ..h });
             }
@@ -941,28 +1037,44 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
         key_words.push(keys);
     }
 
-    // A key that does not fit on one line continues at the start of the next one.
+    // A key or a labelled value that does not fit on one line continues at the start of the next one.
     if cats.api_keys {
         for i in 0..ocr.lines.len().saturating_sub(1) {
             let (la, lb) = (&ocr.lines[i].words, &ocr.lines[i + 1].words);
             let (Some(a), Some(b)) = (la.last(), lb.first()) else { continue };
             let ai = la.len() - 1;
+            if key_block[i] || key_block[i + 1] || key_words[i + 1][0] {
+                continue;
+            }
             let tail = token(&a.text);
-            if key_block[i] || key_block[i + 1] || key_words[i + 1][0] || !wraps_onto(a, b) || !tokenish(tail) || !tokenish(&b.text) || !looks_random(&b.text) {
-                continue;
-            }
             let a_is_key = key_words[i][ai];
-            if !a_is_key && (starts_a_setting(&b.text) || !is_api_key(&format!("{tail}{}", b.text))) {
+            // By its looks: more of a key, or two halves that are a key together.
+            let looks_like_more = wraps_onto(a, b)
+                && tokenish(tail)
+                && tokenish(&b.text)
+                && looks_random(&b.text)
+                && (a_is_key || (!starts_a_setting(&b.text) && is_api_key(&format!("{tail}{}", b.text))));
+            let idx = if looks_like_more {
+                with_adjacent_pieces(lb, 0)
+            } else if (a_is_key || ends_in_value[i])
+                && !used_lines[i + 1][0]
+                && let Some(end) = wrapped_rest(&ocr.lines, i)
+            {
+                (0..=end).collect()
+            } else {
                 continue;
-            }
-            if !a_is_key {
+            };
+            if !a_is_key && !ends_in_value[i] {
                 key_words[i][ai] = true;
                 hits.push(hit(Category::ApiKey, &[a]));
             }
-            let idx = with_adjacent_pieces(lb, 0);
-            for &j in &idx {
-                key_words[i + 1][j] = true;
+            // The rest is followed the same way, so a secret can go on over any number of lines.
+            if a_is_key || !ends_in_value[i] {
+                for &j in &idx {
+                    key_words[i + 1][j] = true;
+                }
             }
+            ends_in_value[i + 1] |= ends_in_value[i] && idx.len() == lb.len();
             hits.push(hit(Category::ApiKey, &idx.iter().map(|&j| &lb[j]).collect::<Vec<_>>()));
         }
     }
@@ -1698,6 +1810,147 @@ mod tests {
         let hits = detect(&OcrResult { lines: vec![a.clone(), b.clone()] }, Categories::default());
         assert!(hits.iter().any(|h| covers(h, &a.words[1])), "{hits:?}");
         assert!(hits.iter().any(|h| covers(h, &b.words[0])), "{hits:?}");
+    }
+
+    /// Lines as a terminal draws them: every character is as wide as the others, and lines are close together.
+    fn terminal(lines: &[&str]) -> OcrResult {
+        let lines = lines
+            .iter()
+            .enumerate()
+            .map(|(row, text)| {
+                let mut words = Vec::new();
+                let mut col = 0;
+                for part in text.split(' ') {
+                    let n = part.chars().count();
+                    if n > 0 {
+                        words.push(Word { text: part.into(), x: col as f32 * 8.0, y: row as f32 * 20.0, w: n as f32 * 8.0, h: 13.0 });
+                    }
+                    col += n + 1;
+                }
+                Line { text: text.to_string(), words }
+            })
+            .collect();
+        OcrResult { lines }
+    }
+
+    /// Text cut into lines of `cols` characters, as a terminal that is too narrow for it does.
+    fn wrap(text: &str, cols: usize) -> Vec<String> {
+        text.chars().collect::<Vec<_>>().chunks(cols).map(|c| c.iter().collect()).collect()
+    }
+
+    #[test]
+    fn the_rest_of_a_wrapped_secret_is_covered_wherever_the_line_breaks() {
+        // Every width that leaves at least one character of the value on the first line.
+        for (label, value) in [
+            ("DB_PASSWORD=", "correct-horse-battery-staple-fake"),
+            ("password: ", "mycatisnamedfluffyandlikesfish"),
+            ("client_secret: ", "Tr0ub4dor&3!fake%value+42x"),
+            ("ACCESS_TOKEN=", "madeupvaluethatisonlylettersinside"),
+            ("OPENAI_API_KEY=", "sk-live-9fJ2kLm8QpRt5vXz1abcdefgh"),
+        ] {
+            let text = format!("{label}{value}");
+            for cols in 22..text.len() {
+                let rows = wrap(&text, cols);
+                let mut all = vec!["$ cat settings"];
+                all.extend(rows.iter().map(String::as_str));
+                all.push("user@demo:~$");
+                let ocr = terminal(&all);
+                let hits = detect(&ocr, Categories::default());
+                for l in &ocr.lines[2..=rows.len()] {
+                    assert!(line_covered(&hits, l), "{text} at {cols} columns, {:?} not covered: {hits:?}", l.text);
+                }
+                for l in [&ocr.lines[0], ocr.lines.last().unwrap()] {
+                    assert!(line_untouched(&hits, l), "{text} at {cols} columns, {:?} covered: {hits:?}", l.text);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_secret_wrapped_over_several_lines_is_covered_to_its_end() {
+        let ocr = terminal(&[
+            "$ printenv",
+            "SESSION_SECRET=onlylettersinthis",
+            "madeupsecretsothatnothinglooksra",
+            "ndomaboutit",
+            "LOG_LEVEL=debug",
+        ]);
+        let hits = detect(&ocr, Categories::default());
+        assert!(line_covered(&hits, &ocr.lines[2]) && line_covered(&hits, &ocr.lines[3]), "{hits:?}");
+        assert!(line_untouched(&hits, &ocr.lines[0]) && line_untouched(&hits, &ocr.lines[4]), "{hits:?}");
+    }
+
+    #[test]
+    fn a_wrapped_quoted_secret_is_covered_up_to_its_closing_quote() {
+        let ocr = terminal(&["curl -d \"password=correct-horse-batt", "ery-staple\" https://example.com/login"]);
+        let hits = detect(&ocr, Categories::default());
+        assert!(word_covered(&hits, &ocr.lines[1].words[0]), "{hits:?}");
+        assert!(!word_covered(&hits, &ocr.lines[1].words[1]), "{hits:?}");
+    }
+
+    #[test]
+    fn a_secret_wrapped_inside_its_own_column_is_covered() {
+        // The label is in a column of its own, so the value goes on under itself and not under the label.
+        let ocr = terminal(&["API key:      sk-live-9fJ2kLm8QpRt5vXz", "              7aBcQ3Wd"]);
+        let hits = detect(&ocr, Categories::default());
+        assert!(line_covered(&hits, &ocr.lines[1]), "{hits:?}");
+    }
+
+    #[test]
+    fn a_line_after_a_secret_that_is_not_its_rest_is_left_alone() {
+        let secret = "DB_PASSWORD=correct-horse-battery";
+        for next in [
+            "LOG_LEVEL=debug", "LOGLEVEL-debug", "APP_NAME", "database:", "user: demo", "\"user\": \"demo\"", "port=5432",
+            "$ ls", "$", "# comment", "#comment", "user@demo:~$", "[user@demo app]$", "~/app", "PS C:\\Users\\demo>", "C:\\Users\\demo>",
+            "}", "---", "// end", "Copy", "Cancel", "Connected to the server", "3 attempts left", "2026-12-25 10:00 started",
+            "https://example.com/docs",
+        ] {
+            let ocr = terminal(&[secret, next]);
+            let hits = detect(&ocr, Categories::default());
+            assert!(line_untouched(&hits, &ocr.lines[1]), "{next:?}: {hits:?}");
+            assert_eq!(hits.len(), 1, "{next:?}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn a_secret_that_ends_before_the_edge_has_no_rest() {
+        // Another line reaches further, so the value ended on its own and "localhost" is something else.
+        for lines in [
+            &["DB_PASSWORD=correct-horse-battery", "localhost", "a much longer line of output from the same program"][..],
+            &["a much longer line of output from the same program", "DB_PASSWORD=correct-horse-battery", "localhost"],
+            // Too short to have run into any edge.
+            &["password: hunter2", "localhost"],
+            // Closed by its quote.
+            &["\"password\": \"correct-horse-battery\"", "localhost"],
+            &["\"password\": \"correct-horse-battery\",", "localhost"],
+            // The line goes on after the value.
+            &["password: correct-horse-battery (changed)", "localhost"],
+        ] {
+            let ocr = terminal(lines);
+            let hits = detect(&ocr, Categories::default());
+            let next = ocr.lines.iter().find(|l| l.text == "localhost").unwrap();
+            assert!(line_untouched(&hits, next), "{lines:?}: {hits:?}");
+        }
+        // Far below, it is not the next line of the same text.
+        let mut ocr = terminal(&["DB_PASSWORD=correct-horse-battery", "staple"]);
+        ocr.lines[1].words[0].y += 60.0;
+        assert!(line_untouched(&detect(&ocr, Categories::default()), &ocr.lines[1]));
+    }
+
+    /// Known limit: the rest of a secret that looks like a word on a button is left alone, as "Copy" is.
+    #[test]
+    fn a_rest_that_looks_like_a_button_is_not_covered() {
+        let ocr = terminal(&["DB_PASSWORD=correct-horse-battery", "Staple"]);
+        assert!(line_untouched(&detect(&ocr, Categories::default()), &ocr.lines[1]));
+        // With another line that wraps at the same edge, it is the rest.
+        let ocr = terminal(&["some output that ends at the edge", "", "DB_PASSWORD=correct-horse-battery", "Staple"]);
+        assert!(line_covered(&detect(&ocr, Categories::default()), &ocr.lines[3]));
+    }
+
+    #[test]
+    fn the_rest_of_a_wrapped_secret_follows_the_api_key_switch() {
+        let ocr = terminal(&["DB_PASSWORD=correct-horse-battery", "staple"]);
+        assert!(detect(&ocr, Categories { api_keys: false, ..Default::default() }).is_empty());
     }
 
     #[test]
