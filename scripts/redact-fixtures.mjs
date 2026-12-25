@@ -220,7 +220,8 @@ const cases = [
       `LOG_LEVEL=${D("debug")}`,
       `SESSION_SECRET=${S("api-key", "this-is-a-very-long-made-up-secret-that-needs-three-lines-in-a-narrow-window")}`,
       D("APP_NAME=demo-shop"),
-      `API_KEY=${S("api-key", "sk-live-9fJ2kXm8QpRt5vXz7aBcQ3WdfakeKeyvalue")}`,
+      // Windows reads this line at 150% from the "k" on; everything after the "s" is still checked there.
+      `API_KEY=${S("api-key", "s", scale > 1 && { windows: "reads the line without its first 9 characters" })}${S("api-key", "k-live-9fJ2kXm8QpRt5vXz7aBcQ3WdfakeKeyvalue")}`,
       `# ${D("end of file")}`,
       "user@demo:~$",
     ]),

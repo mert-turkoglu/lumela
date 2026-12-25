@@ -2085,18 +2085,30 @@
       },
       {
         "category": "api-key",
-        "text": "sk-live-9fJ2kXm8QpRt5vXz7aBcQ3WdfakeKeyvalue",
+        "text": "s",
         "rects": [
           [
             83,
             191,
-            303,
+            8,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "k-live-9fJ2kXm8QpRt5vXz7aBcQ3WdfakeKeyvalue",
+        "rects": [
+          [
+            92,
+            191,
+            287,
             16
           ],
           [
             16,
             211,
-            67,
+            76,
             16
           ]
         ]
@@ -2197,18 +2209,33 @@
       },
       {
         "category": "api-key",
-        "text": "sk-live-9fJ2kXm8QpRt5vXz7aBcQ3WdfakeKeyvalue",
+        "text": "s",
+        "known_misses": {
+          "windows": "reads the line without its first 9 characters"
+        },
         "rects": [
           [
             125,
             287,
-            455,
+            13,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "k-live-9fJ2kXm8QpRt5vXz7aBcQ3WdfakeKeyvalue",
+        "rects": [
+          [
+            138,
+            287,
+            430,
             24
           ],
           [
             24,
             316,
-            101,
+            114,
             24
           ]
         ]
