@@ -1,6 +1,6 @@
 cask "lumela" do
-  version "0.4.1"
-  sha256 "6d38d4627bc52fc5ac0b3f39f5e3f023afd9a24ae969c39fcf56d8a7ea6cad80"
+  version "0.4.2"
+  sha256 "f71f98c184f59c6569d6e05e1ffc929509abeeb8934370133cf290228274d822"
 
   url "https://github.com/mert-turkoglu/lumela/releases/download/v#{version}/Lumela_#{version}_universal.dmg"
   name "Lumela"
