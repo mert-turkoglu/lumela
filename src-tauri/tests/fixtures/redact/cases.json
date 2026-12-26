@@ -2479,6 +2479,273 @@
     ]
   },
   {
+    "file": "turkish.png",
+    "about": "Turkish labels for passwords at 100%, read by an engine set to English, beside settings that are not secrets",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "Ankara2024demo",
+        "rects": [
+          [
+            61,
+            56,
+            119,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "uydurma-parola-1",
+        "rects": [
+          [
+            73,
+            89,
+            121,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "ornek-deger-42",
+        "rects": [
+          [
+            110,
+            122,
+            104,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "misafir-agi-demo",
+        "rects": [
+          [
+            109,
+            155,
+            114,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "BUYUK-harf-7",
+        "rects": [
+          [
+            73,
+            188,
+            98,
+            17
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "AES-256",
+        "rects": [
+          [
+            93,
+            221,
+            59,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "8",
+        "rects": [
+          [
+            138,
+            254,
+            8,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "Ankara",
+        "rects": [
+          [
+            65,
+            287,
+            47,
+            17
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "turkish-150.png",
+    "about": "Turkish labels for passwords at 150%, read by an engine set to English, beside settings that are not secrets",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "Ankara2024demo",
+        "rects": [
+          [
+            92,
+            84,
+            178,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "uydurma-parola-1",
+        "rects": [
+          [
+            110,
+            134,
+            181,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "ornek-deger-42",
+        "rects": [
+          [
+            165,
+            183,
+            156,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "misafir-agi-demo",
+        "rects": [
+          [
+            163,
+            233,
+            170,
+            26
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "BUYUK-harf-7",
+        "rects": [
+          [
+            109,
+            282,
+            146,
+            26
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "AES-256",
+        "rects": [
+          [
+            140,
+            332,
+            89,
+            26
+          ]
+        ]
+      },
+      {
+        "text": "8",
+        "rects": [
+          [
+            208,
+            381,
+            13,
+            26
+          ]
+        ]
+      },
+      {
+        "text": "Ankara",
+        "rects": [
+          [
+            98,
+            431,
+            70,
+            26
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "turkish-env.png",
+    "about": "A .env file with Turkish names for passwords",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "ornek-sifre-123",
+        "rects": [
+          [
+            94,
+            37,
+            126,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "uydurma-bir-deger",
+        "rects": [
+          [
+            119,
+            58,
+            143,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "demo",
+        "rects": [
+          [
+            111,
+            16,
+            34,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "aes",
+        "rects": [
+          [
+            102,
+            79,
+            25,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            60,
+            100,
+            34,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
     "file": "wrap-curl.png",
     "about": "A curl command in a dark terminal with a quoted password that goes on over the next line, and output after it",
     "secrets": [
