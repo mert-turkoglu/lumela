@@ -1,6 +1,6 @@
 [package]
 name = "lumela"
-version = "0.4.4"
+version = "0.4.5"
 description = "Lumela: capture, beautify, annotate, redact and share screenshots"
 authors = ["Lumela contributors"]
 license = "GPL-3.0-or-later"
