@@ -22,6 +22,7 @@ page.on("console", (m) => (m.type() === "error" ? errors.push(m.text()) : logs.p
 
 // Fixed layout: no auto-balance, known padding, so screenshot pixels map predictably.
 await page.addInitScript(() => {
+  if (localStorage.getItem("scs.settings.v1")) return; // a restart keeps what was saved
   localStorage.setItem("scs.settings.v1", JSON.stringify({
     state: { beautify: { autoBalance: false, autoBackground: false, padding: 10, inset: 0, ratio: "auto" } }, version: 0,
   }));
@@ -70,7 +71,7 @@ await drag([100, 470], [300, 540]);
 // Switching tools must not move the stage: the shape lands where the pointer was.
 const shapeY = await page.evaluate(() => window.__scs.annotations.find((a) => a.kind === "shape")?.y);
 check("tool switch keeps stage in place", Math.abs(shapeY - 470) < 3, `shape y=${shapeY}`);
-// Redact (pixelate the email row)
+// Redact (cover the email row)
 await useTool("Digit3", "redact");
 await drag([100, 165], [460, 200]);
 // Text
@@ -177,9 +178,9 @@ const openReview = async () => {
   await page.waitForSelector(".review-bar", { timeout: 5000 });
 };
 const reviewOpen = () => page.locator(".review-bar").count().then((n) => n > 0);
-check("manual redact tool keeps its own mode", (await redactions())[0]?.mode === "pixelate", JSON.stringify((await redactions()).map((a) => a.mode)));
+check("a redaction drawn by hand is a solid box by default", (await redactions())[0]?.mode === "solid", JSON.stringify((await redactions()).map((a) => a.mode)));
 
-// The saved file, not just the preview: under each auto redaction there is only the solid colour.
+// The saved file, not just the preview: under each redaction, drawn by hand or found, there is only the solid colour.
 await page.keyboard.press("Control+s");
 await page.waitForFunction(() => window.__lastExport?.cmd === "save_bytes", null, { timeout: 5000 });
 const exported = await page.evaluate(async ({ pad, rects }) => {
@@ -197,11 +198,11 @@ const exported = await page.evaluate(async ({ pad, rects }) => {
     return [...set];
   });
   return { width: bmp.width, height: bmp.height, colours };
-}, { pad: PAD, rects: added });
+}, { pad: PAD, rects: [(await redactions())[0], ...added] });
 check("export has the expected size", exported.width === LW && exported.height === LH, `${exported.width}×${exported.height}`);
 check(
-  "exported PNG has only the solid colour under each auto redaction",
-  exported.colours.length === 4 && exported.colours.every((c) => c.length === 1 && c[0] === "17,17,17,255"),
+  "exported PNG has only the solid colour under each redaction",
+  exported.colours.length === 5 && exported.colours.every((c) => c.length === 1 && c[0] === "17,17,17,255"),
   JSON.stringify(exported.colours.map((c) => c.slice(0, 3))),
 );
 
@@ -1329,6 +1330,13 @@ await phoneToggle.uncheck();
 await coverWith.selectOption("pixelate");
 const savedMode = await sp.evaluate(() => JSON.parse(localStorage.getItem("scs.settings.v1")).state.prefs.autoRedactMode);
 check("chosen cover style is saved", savedMode === "pixelate", savedMode);
+const savedTool = await sp.evaluate(() => JSON.parse(localStorage.getItem("scs.settings.v1")).state.tools.redactMode);
+check("the redact tool keeps its own style", savedTool === "solid", savedTool);
+
+// Start again: presets are still there.
+await page.reload();
+await page.waitForSelector(".preset button", { timeout: 5000 }).catch(() => {});
+check("presets are kept after a restart", (await page.locator(".preset button", { hasText: "Blog" }).count()) === 1);
 
 await browser.close();
 for (const r of results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.detail ? "  — " + r.detail : ""}`);
