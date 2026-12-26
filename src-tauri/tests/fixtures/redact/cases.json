@@ -2289,6 +2289,196 @@
     ]
   },
   {
+    "file": "wrap-words.png",
+    "about": "A narrow terminal at 100% where what is left of each password looks like something else: a word on a button, a name with an @, a number",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "correct-horse-battery-made-up-xyStaple",
+        "rects": [
+          [
+            117,
+            35,
+            270,
+            16
+          ],
+          [
+            16,
+            54,
+            51,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "fake-value-for-a-test-only-xyzp@ssw0rd",
+        "rects": [
+          [
+            134,
+            93,
+            244,
+            16
+          ],
+          [
+            16,
+            113,
+            76,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "another-made-up-value-for-it-2026",
+        "rects": [
+          [
+            142,
+            152,
+            244,
+            16
+          ],
+          [
+            16,
+            172,
+            34,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "debug",
+        "rects": [
+          [
+            100,
+            74,
+            42,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            92,
+            133,
+            34,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Connected to the server",
+        "rects": [
+          [
+            16,
+            191,
+            194,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "wrap-words-125.png",
+    "about": "A narrow terminal at 125% where what is left of each password looks like something else: a word on a button, a name with an @, a number",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "correct-horse-battery-made-up-xyStaple",
+        "rects": [
+          [
+            146,
+            43,
+            337,
+            20
+          ],
+          [
+            20,
+            68,
+            63,
+            20
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "fake-value-for-a-test-only-xyzp@ssw0rd",
+        "rects": [
+          [
+            168,
+            117,
+            306,
+            20
+          ],
+          [
+            20,
+            141,
+            95,
+            20
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "another-made-up-value-for-it-2026",
+        "rects": [
+          [
+            178,
+            190,
+            306,
+            20
+          ],
+          [
+            20,
+            215,
+            42,
+            20
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "debug",
+        "rects": [
+          [
+            125,
+            92,
+            53,
+            20
+          ]
+        ]
+      },
+      {
+        "text": "8080",
+        "rects": [
+          [
+            115,
+            166,
+            42,
+            20
+          ]
+        ]
+      },
+      {
+        "text": "Connected to the server",
+        "rects": [
+          [
+            20,
+            239,
+            242,
+            20
+          ]
+        ]
+      }
+    ]
+  },
+  {
     "file": "wrap-curl.png",
     "about": "A curl command in a dark terminal with a quoted password that goes on over the next line, and output after it",
     "secrets": [
