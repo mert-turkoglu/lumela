@@ -80,7 +80,7 @@ export const DEFAULT_TOOL_STYLE: ToolStyle = {
   shapeWidth: 4,
   shapeKind: "rect",
   shapeFilled: false,
-  redactMode: "pixelate",
+  redactMode: "solid",
   redactColor: "#111111",
   stepColor: "#ff3b30",
   stepSize: 18,
@@ -103,6 +103,8 @@ interface Store {
   /** Preset the current settings came from; cleared when settings are edited by hand. */
   activePresetId: string | null;
   lastPresetId: string | null;
+  /** Saved once hand-drawn redactions start as solid boxes; missing in settings saved before 0.4.5. */
+  solidRedactions: boolean;
   setBeautify: (p: Partial<BeautifySettings>) => void;
   setPrefs: (p: Partial<AppPrefs>) => void;
   setTools: (p: Partial<ToolStyle>) => void;
@@ -119,8 +121,14 @@ interface Store {
 export function mergeSaved(persisted: unknown, current: Store): Store {
   const p = (persisted ?? {}) as Partial<Store>;
   const prefs = { ...current.prefs, ...p.prefs };
+  const tools = { ...current.tools, ...p.tools };
+  // Pixelate was the default until 0.4.5 and can be read back, so it moves to solid once. Choosing it again keeps it.
+  if (!p.solidRedactions && tools.redactMode === "pixelate") tools.redactMode = "solid";
   return {
     ...current,
+    presets: p.presets ?? current.presets,
+    activePresetId: p.activePresetId ?? null,
+    lastPresetId: p.lastPresetId ?? null,
     beautify: { ...current.beautify, ...p.beautify },
     prefs: {
       ...prefs,
@@ -130,7 +138,7 @@ export function mergeSaved(persisted: unknown, current: Store): Store {
       autoRedact: { ...current.prefs.autoRedact, ...p.prefs?.autoRedact },
       watermark: { ...current.prefs.watermark, ...p.prefs?.watermark },
     },
-    tools: { ...current.tools, ...p.tools },
+    tools,
   };
 }
 
@@ -143,6 +151,7 @@ export const useStore = create<Store>()(
       presets: [],
       activePresetId: null,
       lastPresetId: null,
+      solidRedactions: true,
       setBeautify: (p) => set((s) => ({ beautify: { ...s.beautify, ...p }, activePresetId: null })),
       setPrefs: (p) => set((s) => ({ prefs: { ...s.prefs, ...p } })),
       setTools: (p) => set((s) => ({ tools: { ...s.tools, ...p } })),

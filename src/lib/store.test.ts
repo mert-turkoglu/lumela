@@ -69,6 +69,23 @@ describe("settings saved by older versions", () => {
     expect(merge({ prefs: { autoRedact: { phones: true } } }).prefs.autoRedact.phones).toBe(true);
   });
 
+  it("keep the user's presets", () => {
+    const presets = [{ id: "a", name: "Blog", beautify: DEFAULT_SETTINGS }, { id: "b", name: "Docs", beautify: DEFAULT_SETTINGS }];
+    const merged = merge({ presets, activePresetId: "a", lastPresetId: "b" });
+    expect(merged.presets).toEqual(presets);
+    expect(merged.activePresetId).toBe("a");
+    expect(merged.lastPresetId).toBe("b");
+    expect(mergeSaved({}, useStore.getInitialState()).presets).toEqual([]);
+  });
+
+  it("draw redactions as solid boxes instead of the old default, once", () => {
+    expect(merge({}).tools.redactMode).toBe("solid");
+    expect(merge({ tools: { redactMode: "pixelate" } }).tools.redactMode).toBe("solid");
+    // Chosen again after the change, or never the default: kept.
+    expect(merge({ tools: { redactMode: "pixelate" }, solidRedactions: true }).tools.redactMode).toBe("pixelate");
+    expect(merge({ tools: { redactMode: "blur" } }).tools.redactMode).toBe("blur");
+  });
+
   it("keep a cover style the user chose", () => {
     expect(merge({ prefs: { autoRedactMode: "blur" } }).prefs.autoRedactMode).toBe("blur");
   });
@@ -88,5 +105,26 @@ describe("settings saved by older versions", () => {
 
   it("fall back to PNG for a format this version does not know", () => {
     expect(merge({ prefs: { format: "avif" } }).prefs.format).toBe("png");
+  });
+});
+
+describe("restarting the app", () => {
+  /** What is written to storage now, read back as on the next start. */
+  const restart = () => mergeSaved(JSON.parse(JSON.stringify(useStore.getState())), useStore.getInitialState());
+
+  beforeEach(() => useStore.setState(useStore.getInitialState(), true));
+
+  it("brings back every saved setting", () => {
+    const s = useStore.getState();
+    s.setBeautify({ padding: 40 });
+    s.setPrefs({ format: "jpeg", autoRedactMode: "blur", closeAfterCopy: true });
+    s.setTools({ redactMode: "pixelate", arrowWidth: 9 });
+    s.savePreset("Blog");
+    const data = (x: object) => JSON.parse(JSON.stringify(x));
+    expect(data(restart())).toEqual(data(useStore.getState()));
+  });
+
+  it("starts a new installation with solid redactions", () => {
+    expect(restart().tools.redactMode).toBe("solid");
   });
 });

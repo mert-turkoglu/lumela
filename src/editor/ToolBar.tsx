@@ -196,7 +196,7 @@ export default function ToolBar(p: Props) {
           <>
             <Segmented<RedactMode>
               value={style.redactMode} onChange={(redactMode) => change({ redactMode })}
-              options={[["pixelate", t.tools.redactModes.pixelate], ["blur", t.tools.redactModes.blur], ["solid", t.tools.redactModes.solid]]}
+              options={[["solid", t.tools.redactModes.solid], ["pixelate", t.tools.redactModes.pixelate], ["blur", t.tools.redactModes.blur]]}
             />
             {style.redactMode === "solid" && <Colors value={style.redactColor} onChange={(redactColor) => change({ redactColor })} />}
           </>
