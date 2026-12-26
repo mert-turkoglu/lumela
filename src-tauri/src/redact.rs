@@ -679,9 +679,10 @@ static SECRET_LABEL: LazyLock<Regex> = LazyLock::new(|| {
 
 /// The Turkish names for a password, "şifre" and "parola", with any prefix ("DB_SIFRE") and the endings forms use
 /// ("Şifreniz:", "Wi-Fi şifresi:"). Not "şifreleme" (encryption), "şifreli" (encrypted) or "şifreler" (passwords).
-/// Matched on [`plain_letters`]; an engine set to English reads the "Ş" as "S", "$" or "5".
+/// Matched on [`plain_letters`]. An engine set to English reads the "ş" as "s" or as some sign ("$", "9", "#", "*"),
+/// but another letter makes it another word (Italian "cifre").
 static TURKISH_SECRET_LABEL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(?:[a-z0-9]+[_.-])*(?:[a-z0-9]*[s$5]ifre|[a-z0-9]*parola)(?:m|n|si|niz|miz)?$").unwrap());
+    LazyLock::new(|| Regex::new(r"^(?:[a-z0-9]+[_.-])*(?:(?:[a-z0-9]*s|\P{L}?)ifre|[a-z0-9]*parola)(?:m|n|si|niz|miz)?$").unwrap());
 
 /// Lower case without the marks of Turkish letters ("ŞİFRE" and "Şifre" give "sifre"), also when the mark is a
 /// character of its own.
@@ -1343,6 +1344,8 @@ mod tests {
     fn the_value_after_a_turkish_label_is_covered_and_the_label_is_not() {
         for label in [
             "Şifre", "şifre", "ŞİFRE", "ŞIFRE", "Sifre", "sifre", "SIFRE", "SİFRE", "S\u{327}ifre", "S\u{327}I\u{307}FRE", "$ifre", "5ifre",
+            // As Windows reads them with English text recognition.
+            "9ifreniz", "*ifreniz", "#ifresi", "*ifresi", "$iFRE", "DB_$IFRE", "ifre",
             "Şifrem", "Şifren", "Şifreniz", "Şifremiz", "şifresi", "Parola", "parola", "PAROLA", "Parolam", "Parolan", "Parolanız",
             "PAROLANIZ", "Parolamız", "DB_SIFRE", "db_şifre", "DBSIFRE", "SMTP_PAROLA", "smtp.parola", "wifi-sifresi",
         ] {
@@ -1380,6 +1383,8 @@ mod tests {
             &["SIFRELEME=aes"],
             &["Deşifre", "edildi"],
             &["Deşifre:", "evet"],
+            &["Cifre:", "12"],
+            &["$ifreleme:", "AES-256"],
             &["Parolayı", "değiştir"],
             &["parola-sifirlama"],
             &["Şehir:", "Ankara"],
