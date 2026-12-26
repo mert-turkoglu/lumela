@@ -226,6 +226,21 @@ const cases = [
       "user@demo:~$",
     ]),
   })),
+  ...[["wrap-words.png", 1], ["wrap-words-125.png", 1.25]].map(([file, scale]) => ({
+    file,
+    scale,
+    about: `A narrow terminal at ${scale * 100}% where what is left of each password looks like something else: a word on a button, a name with an @, a number`,
+    html: terminal(44, [
+      "user@demo:~$ cat settings",
+      `DB_PASSWORD=${S("api-key", "correct-horse-battery-made-up-xyStaple")}`,
+      `LOG_LEVEL=${D("debug")}`,
+      `SMTP_PASSWORD=${S("api-key", "fake-value-for-a-test-only-xyzp@ssw0rd")}`,
+      `APP_PORT=${D("8080")}`,
+      `REDIS_PASSWORD=${S("api-key", "another-made-up-value-for-it-2026")}`,
+      D("Connected to the server"),
+      "user@demo:~$",
+    ]),
+  })),
   {
     file: "wrap-curl.png",
     about: "A curl command in a dark terminal with a quoted password that goes on over the next line, and output after it",
