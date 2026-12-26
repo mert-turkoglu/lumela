@@ -241,6 +241,33 @@ const cases = [
       "user@demo:~$",
     ]),
   })),
+  ...[["turkish.png", 1], ["turkish-150.png", 1.5]].map(([file, scale]) => ({
+    file,
+    scale,
+    about: `Turkish labels for passwords at ${scale * 100}%, read by an engine set to English, beside settings that are not secrets`,
+    html: rows([
+      ["Kullanıcı:", "demo"],
+      ["Şifre:", S("api-key", "Ankara2024demo")],
+      ["Parola:", S("api-key", "uydurma-parola-1")],
+      ["Yeni şifreniz:", S("api-key", "ornek-deger-42")],
+      ["Wi-Fi şifresi:", S("api-key", "misafir-agi-demo")],
+      ["ŞİFRE:", S("api-key", "BUYUK-harf-7")],
+      ["Şifreleme:", D("AES-256")],
+      ["Parola uzunluğu:", D("8")],
+      ["Şehir:", D("Ankara")],
+    ], { size: 15 }),
+  })),
+  {
+    file: "turkish-env.png",
+    about: "A .env file with Turkish names for passwords",
+    html: envFile([
+      ["VERITABANI", D("demo")],
+      ["DB_SIFRE", S("api-key", "ornek-sifre-123")],
+      ["SMTP_PAROLA", S("api-key", "uydurma-bir-deger")],
+      ["SIFRELEME", D("aes")],
+      ["PORT", D("8080")],
+    ], DARK),
+  },
   {
     file: "wrap-curl.png",
     about: "A curl command in a dark terminal with a quoted password that goes on over the next line, and output after it",

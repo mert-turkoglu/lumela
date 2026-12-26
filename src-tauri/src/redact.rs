@@ -451,7 +451,7 @@ fn starts_something_new(text: &str) -> bool {
     static NEW: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             // "name=value" and "name:", but not the "=" base64 ends with ("Zm9v==").
-            r#"^["']?[A-Za-z_][\w.-]*["']?(?::|=+[^=])"#,
+            r#"^["']?[^\W\d][\w.-]*["']?(?::|=+[^=])"#,
             r"|^[A-Z][A-Z0-9]*_[A-Z]|^[A-Z][A-Z_]{3,}[-=–—][a-z]",
             // "user@host" and then what a prompt has after it, also when OCR misreads part of that.
             r"|^\[?[\w.-]+@[\w.-]+(?::|\W?~|.{0,3}[$#%>]$)|^~(?:/|$)",
@@ -677,6 +677,35 @@ static SECRET_LABEL: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// The Turkish names for a password, "şifre" and "parola", with any prefix ("DB_SIFRE") and the endings forms use
+/// ("Şifreniz:", "Wi-Fi şifresi:"). Not "şifreleme" (encryption), "şifreli" (encrypted) or "şifreler" (passwords).
+/// Matched on [`plain_letters`]; an engine set to English reads the "Ş" as "S", "$" or "5".
+static TURKISH_SECRET_LABEL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:[a-z0-9]+[_.-])*(?:[a-z0-9]*[s$5]ifre|[a-z0-9]*parola)(?:m|n|si|niz|miz)?$").unwrap());
+
+/// Lower case without the marks of Turkish letters ("ŞİFRE" and "Şifre" give "sifre"), also when the mark is a
+/// character of its own.
+fn plain_letters(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .map(|c| match c {
+            'ş' | 'ș' => 's',
+            'ı' => 'i',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Whether `name` says on its own that the value after it is a secret.
+fn is_secret_name(name: &str) -> bool {
+    SECRET_LABEL.is_match(name) || almost_password(name) || {
+        let name = plain_letters(name);
+        // "Deşifre" is "deciphered".
+        TURKISH_SECRET_LABEL.is_match(&name) && !name.starts_with("desifre")
+    }
+}
+
 /// Whether a name ends in "password" with one letter misread or lost, as Windows does with small capitals
 /// ("DBPASSIORD", "SMTPPASSWRD"). A letter too many is not accepted: "passwords" is another word.
 fn almost_password(name: &str) -> bool {
@@ -699,7 +728,7 @@ fn is_secret_label(words: &[Word], k: usize, name: &str) -> bool {
         t.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '[' | ']' | '(' | ')')).trim_start_matches(['_', '-', '.']).to_string()
     };
     let mut label = clean(name);
-    if SECRET_LABEL.is_match(&label) || almost_password(&label) {
+    if is_secret_name(&label) {
         return true;
     }
     // "KEY=value" in capitals is a .env line, often one whose first part ("SECRET_") OCR did not read.
@@ -725,7 +754,7 @@ fn misread_separator(text: &str) -> Option<usize> {
         let (name, value) = (&text[..i], &text[i..]);
         !name.chars().any(char::is_lowercase)
             && value.chars().any(|c| c.is_lowercase() || c.is_ascii_digit())
-            && (SECRET_LABEL.is_match(name) || almost_password(name))
+            && is_secret_name(name)
     })
 }
 
@@ -1307,6 +1336,68 @@ mod tests {
                 let char_w = v.w / words[value].chars().count() as f32;
                 assert!(hits[0].x >= v.x + sep as f32 * char_w - char_w, "{words:?}: the box starts too early: {hits:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_value_after_a_turkish_label_is_covered_and_the_label_is_not() {
+        for label in [
+            "Şifre", "şifre", "ŞİFRE", "ŞIFRE", "Sifre", "sifre", "SIFRE", "SİFRE", "S\u{327}ifre", "S\u{327}I\u{307}FRE", "$ifre", "5ifre",
+            "Şifrem", "Şifren", "Şifreniz", "Şifremiz", "şifresi", "Parola", "parola", "PAROLA", "Parolam", "Parolan", "Parolanız",
+            "PAROLANIZ", "Parolamız", "DB_SIFRE", "db_şifre", "DBSIFRE", "SMTP_PAROLA", "smtp.parola", "wifi-sifresi",
+        ] {
+            for (words, value) in [
+                (vec![format!("{label}:"), "Ankara2024".into()], 1),
+                (vec![label.to_string(), ":".into(), "Ankara2024".into()], 2),
+                (vec!["Yeni".into(), format!("{label}:"), "ankara".into()], 2),
+                (vec![format!("{label}=Ankara2024")], 0),
+                (vec![format!("\"{label}\":"), "\"Ankara2024\",".into()], 1),
+            ] {
+                let words: Vec<&str> = words.iter().map(String::as_str).collect();
+                let (l, hits) = secret_hits(&words);
+                assert!(hits.len() == 1 && hits[0].category == Category::ApiKey, "{words:?}: {hits:?}");
+                let v = &l.words[value];
+                assert!((hits[0].x + hits[0].w - (v.x + v.w)).abs() < 0.5 && hits[0].x >= v.x - 0.5, "{words:?}: {hits:?}");
+                assert!(l.words[..value].iter().all(|w| !word_covered(&hits, w)), "{words:?}: {hits:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn turkish_text_about_passwords_is_not_a_label() {
+        for words in [
+            &["Şifre", "sıfırlama"][..],
+            &["Şifremi", "unuttum"],
+            &["Şifrenizi", "mi", "unuttunuz?"],
+            &["Şifre:"],
+            &["Şifre:", "********"],
+            &["Parola:", "••••••"],
+            &["Şifreleme:", "AES-256"],
+            &["Şifreli:", "evet"],
+            &["Şifreler:", "12"],
+            &["Parolalar:", "12"],
+            &["Parola", "uzunluğu:", "8"],
+            &["SIFRELEME=aes"],
+            &["Deşifre", "edildi"],
+            &["Deşifre:", "evet"],
+            &["Parolayı", "değiştir"],
+            &["parola-sifirlama"],
+            &["Şehir:", "Ankara"],
+        ] {
+            let (_, hits) = secret_hits(words);
+            assert!(hits.is_empty(), "{words:?}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn a_turkish_password_that_wraps_is_covered_and_the_next_label_is_not() {
+        for next in ["Şehir:Ankara", "Şehir: Ankara", "İl:", "Ülke=TR"] {
+            let ocr = terminal(&["Wi-Fi şifresi: misafir-agi-uydur", "ma-parola", next]);
+            let hits = detect(&ocr, Categories::default());
+            assert!(line_covered(&hits, &ocr.lines[1]), "{next}: {hits:?}");
+            assert!(line_untouched(&hits, &ocr.lines[2]), "{next}: {hits:?}");
+            let ocr = terminal(&["Wi-Fi şifresi: misafir-agi-uydurma", next]);
+            assert!(line_untouched(&detect(&ocr, Categories::default()), &ocr.lines[1]), "{next}");
         }
     }
 
@@ -2139,18 +2230,24 @@ mod tests {
             vec![(platform, engine(), UPSCALE_SMALL, if platform == "tesseract" { "eng" } else { "en-US" })];
         if platform != "tesseract" && std::env::var_os("LUMELA_TEST_TESSERACT").is_some() {
             engines.push(("tesseract", crate::ocr::tesseract(), true, "eng"));
+            // LUMELA_TEST_TESSERACT=only leaves the platform's engine out.
+            if std::env::var("LUMELA_TEST_TESSERACT").is_ok_and(|v| v == "only") {
+                engines.remove(0);
+            }
         }
 
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/redact");
         let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(format!("{dir}/cases.json")).unwrap()).unwrap();
         assert!(!cases.is_empty());
         let mut failures = Vec::new();
+        // LUMELA_TEST_FIXTURES=wrap- runs only the files whose name starts with "wrap-".
+        let only = std::env::var("LUMELA_TEST_FIXTURES").unwrap_or_default();
         for (name, engine, upscale, lang) in &engines {
-            for case in &cases {
+            for case in cases.iter().filter(|c| c.file.starts_with(&only)) {
                 let img = image::open(format!("{dir}/{}", case.file)).unwrap().to_rgba8();
                 let mut ocr = recognize_with(engine.as_ref(), &img, Some(lang), *upscale)
                     .or_else(|_| recognize_with(engine.as_ref(), &img, None, *upscale))
-                    .unwrap();
+                    .unwrap_or_else(|e| panic!("[{name}] {}: {e}", case.file));
                 // As the app runs it: the platform's engine gets the second pass for long runs.
                 if *name == platform && crate::ocr::READ_MISSED_RUNS {
                     crate::ocr::read_missed(engine.as_ref(), &img, Some(lang), &mut ocr).unwrap();
