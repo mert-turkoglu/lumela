@@ -277,6 +277,21 @@ const cases = [
       D("Done"),
     ]),
   },
+  ...[["", "", 1], ["-125", " on a display scaled to 125%", 1.25]].map(([name, where, scale]) => ({
+    file: `headers${name}.png`,
+    about: `HTTP headers with credentials in a terminal${where}`,
+    scale,
+    html: terminal(64, [
+      `$ curl -H "Authorization: Bearer ${S("api-key", "abc123-demo-value")}" ${D("https://example.com")}`,
+      `Authorization: Bearer ${S("api-key", "made-up-token-42")}`,
+      `Authorization: Basic ${S("api-key", "bWFkZXVwOm5vdHJlYWw")}`,
+      `Accept: ${D("application/json")}`,
+      `Cookie: ${S("api-key", "session=abc123demo")}`,
+      `Content-Length: ${D("348")}`,
+      D("Basic plan"),
+      D("Done"),
+    ]),
+  })),
 ];
 
 const browser = await chromium.launch({ executablePath, headless: true });
