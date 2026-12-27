@@ -2803,5 +2803,239 @@
         ]
       }
     ]
+  },
+  {
+    "file": "headers.png",
+    "about": "HTTP headers with credentials in a terminal",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "abc123-demo-value",
+        "rects": [
+          [
+            294,
+            15,
+            143,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-token-42",
+        "rects": [
+          [
+            201,
+            54,
+            135,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "bWFkZXVwOm5vdHJlYWw",
+        "rects": [
+          [
+            193,
+            74,
+            160,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "session=abc123demo",
+        "rects": [
+          [
+            83,
+            113,
+            152,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "https://example.com",
+        "rects": [
+          [
+            454,
+            15,
+            93,
+            16
+          ],
+          [
+            16,
+            35,
+            67,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "application/json",
+        "rects": [
+          [
+            83,
+            93,
+            135,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "348",
+        "rects": [
+          [
+            151,
+            133,
+            25,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Basic plan",
+        "rects": [
+          [
+            16,
+            152,
+            84,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Done",
+        "rects": [
+          [
+            16,
+            172,
+            34,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "headers-125.png",
+    "about": "HTTP headers with credentials in a terminal on a display scaled to 125%",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "abc123-demo-value",
+        "rects": [
+          [
+            368,
+            19,
+            179,
+            20
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-token-42",
+        "rects": [
+          [
+            252,
+            68,
+            169,
+            20
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "bWFkZXVwOm5vdHJlYWw",
+        "rects": [
+          [
+            241,
+            92,
+            200,
+            20
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "session=abc123demo",
+        "rects": [
+          [
+            104,
+            141,
+            190,
+            20
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "https://example.com",
+        "rects": [
+          [
+            568,
+            19,
+            116,
+            20
+          ],
+          [
+            20,
+            43,
+            84,
+            20
+          ]
+        ]
+      },
+      {
+        "text": "application/json",
+        "rects": [
+          [
+            104,
+            117,
+            169,
+            20
+          ]
+        ]
+      },
+      {
+        "text": "348",
+        "rects": [
+          [
+            189,
+            166,
+            32,
+            20
+          ]
+        ]
+      },
+      {
+        "text": "Basic plan",
+        "rects": [
+          [
+            20,
+            190,
+            105,
+            20
+          ]
+        ]
+      },
+      {
+        "text": "Done",
+        "rects": [
+          [
+            20,
+            215,
+            42,
+            20
+          ]
+        ]
+      }
+    ]
   }
 ]

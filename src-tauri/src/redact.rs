@@ -780,12 +780,20 @@ fn value_end(words: &[Word], first: usize, used: &[bool], max_gap: f32) -> usize
         let (a, b) = (&words[last], &words[last + 1]);
         let gap = word_gap(a, b);
         let dash = a.text.ends_with(['-', '_', '—', '–']) || b.text.starts_with(['-', '_', '—', '–']);
-        if !(gap <= max_gap || (dash && gap <= 1.0)) {
+        if !(gap <= max_gap || (dash && gap <= 1.0)) || closes_quote(words, last) {
             break;
         }
         last += 1;
     }
     last
+}
+
+/// Whether word `i` ends with the second quote of a pair opened on this line. What comes after it is not part of
+/// the value, however close OCR puts it (`-H "Cookie: a=b" https://example.com`).
+fn closes_quote(words: &[Word], i: usize) -> bool {
+    let Some(quote) = words[i].text.chars().last().filter(|c| matches!(c, '"' | '\'')) else { return false };
+    let count = words[..=i].iter().flat_map(|w| w.text.chars()).filter(|&c| c == quote).count();
+    count >= 2 && count % 2 == 0
 }
 
 /// The widest gap inside one run of text. A space in a UI font can be hardly wider.
@@ -797,6 +805,42 @@ const SPLIT_GAP_SETTING: f32 = 0.5;
 /// The space between two words on a line, in line heights.
 fn word_gap(a: &Word, b: &Word) -> f32 {
     (b.x - (a.x + a.w)) / a.h.max(b.h)
+}
+
+/// The header that carries credentials, also as "HTTP_AUTHORIZATION" or "Proxy-Authorization".
+static AUTH_HEADER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:[a-z0-9]+[_-])*authori[sz]ation$").unwrap());
+/// The headers that carry cookies.
+static COOKIE_HEADER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:http_)?(set[_-]?)?cookie$").unwrap());
+
+/// What a name in front of a `:` or `=` says about the text after it.
+#[derive(Clone, Copy, PartialEq)]
+enum Label {
+    /// The value is a secret.
+    Secret,
+    /// A scheme and then the credentials ("Bearer abc123").
+    Auth,
+    /// "name=value" pairs, or only one with attributes after it in a "Set-Cookie".
+    Cookie { set: bool },
+}
+
+fn label_kind(words: &[Word], k: usize, name: &str) -> Option<Label> {
+    if is_secret_label(words, k, name) {
+        return Some(Label::Secret);
+    }
+    let name = unquoted(name);
+    if AUTH_HEADER.is_match(name) {
+        return Some(Label::Auth);
+    }
+    COOKIE_HEADER.captures(name).map(|c| Label::Cookie { set: c.get(1).is_some() })
+}
+
+fn unquoted(text: &str) -> &str {
+    text.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | ',' | ';'))
+}
+
+/// The word between "Authorization:" and the credentials.
+fn is_auth_scheme(text: &str) -> bool {
+    matches!(unquoted(text).to_ascii_lowercase().as_str(), "bearer" | "basic" | "token" | "apikey")
 }
 
 /// The words a value after a label is in, the x where it starts, and the gap allowed inside it.
@@ -828,9 +872,7 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<LabelledValue> {
             Some(i) => (&w.text[..i], Some(i)),
             None => (w.text.as_str(), None),
         };
-        if !is_secret_label(words, k, label) {
-            continue;
-        }
+        let Some(kind) = label_kind(words, k, label) else { continue };
         let dash = rest.is_some_and(|i| !w.text[i..].starts_with([':', '=']));
         let is_sep = |c: char| matches!(c, ':' | '=' | '>') || (dash && matches!(c, '-' | '–' | '—'));
         let found = match rest {
@@ -856,10 +898,35 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<LabelledValue> {
             }
             None => None,
         };
-        let Some((first, skip)) = found else { continue };
+        let Some((mut first, mut skip)) = found else { continue };
+        let value: String = words[first].text.chars().skip(skip).collect();
+        let next = Some(first + 1).filter(|&n| n < words.len() && near(first, n));
+        // Where to look for the end of the value: past the scheme or the other cookies.
+        let mut from = first;
+        match kind {
+            Label::Auth if is_auth_scheme(&value) => {
+                let credentials = next.and_then(|n| value_at(n, 0)).filter(|&(n, _)| !is_auth_scheme(&words[n].text));
+                let Some(found) = credentials else { continue };
+                (first, skip) = found;
+                from = first;
+            }
+            // "Authorization: required" is about the header.
+            Label::Auth if !looks_random(&value) => continue,
+            Label::Secret if unquoted(&value).eq_ignore_ascii_case("bearer") => {
+                let Some((n, _)) = next.and_then(|n| value_at(n, 0)) else { continue };
+                from = n;
+            }
+            Label::Cookie { .. } if !value.contains('=') => continue,
+            Label::Cookie { set: false } => {
+                while from + 1 < words.len() && !used[from + 1] && near(from, from + 1) && words[from + 1].text.contains('=') {
+                    from += 1;
+                }
+            }
+            _ => {}
+        }
         let setting = first == k && rest.is_some_and(|i| w.text[i..].starts_with('='));
         let max_gap = if setting { SPLIT_GAP_SETTING } else { SPLIT_GAP };
-        let last = value_end(words, first, used, max_gap);
+        let last = value_end(words, from, used, max_gap);
         // Characters from the start of the value's first word, counting a space where there is one.
         let chars = words[first..=last].iter().map(|w| w.text.chars().count()).sum::<usize>()
             + words[first..=last].windows(2).filter(|p| word_gap(&p[0], &p[1]) > max_gap).count();
@@ -869,6 +936,16 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<LabelledValue> {
         let char_w = (words[last].x + words[last].w - w.x) / chars.max(1) as f32;
         let x0 = if skip == 0 { w.x } else { (w.x + char_w * (skip as f32 - 0.5)).max(w.x) };
         out.push(LabelledValue { first, last, x0, max_gap });
+    }
+    // "Bearer abc123" without its header: only a value that does not look like a word.
+    for k in 0..words.len().saturating_sub(1) {
+        let v = unquoted(&words[k + 1].text);
+        let random = v.len() >= 6 && looks_random(v) && v.chars().any(char::is_alphabetic) && secret_value_ok(v);
+        let taken = used[k] || used[k + 1] || out.iter().any(|o: &LabelledValue| (o.first..=o.last).contains(&(k + 1)));
+        if unquoted(&words[k].text).eq_ignore_ascii_case("bearer") && random && !taken && near(k, k + 1) {
+            let last = value_end(words, k + 1, used, SPLIT_GAP);
+            out.push(LabelledValue { first: k + 1, last, x0: words[k + 1].x, max_gap: SPLIT_GAP });
+        }
     }
     out
 }
@@ -1540,6 +1617,120 @@ mod tests {
     fn labelled_values_follow_the_api_key_switch() {
         let l = line(&["password:", "hunter2"]);
         assert!(detect(&OcrResult { lines: vec![l] }, Categories { api_keys: false, ..Default::default() }).is_empty());
+    }
+
+    /// Every word from `first` to `last` is covered, and none of the others.
+    fn assert_only_covered(words: &[&str], first: usize, last: usize) {
+        let (l, hits) = secret_hits(words);
+        for (i, w) in l.words.iter().enumerate() {
+            assert_eq!(word_covered(&hits, w), (first..=last).contains(&i), "{words:?}, word {i}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn the_credentials_of_an_authorization_header_are_covered() {
+        for value in ["abc123-demo", "madeupvalueonlyletters", "x", "ZGVtbzpkZW1v", "ZGVtbw==", "a.b-c_d~e+f/g="] {
+            for scheme in ["Bearer", "bearer", "BEARER", "Basic", "basic", "Token", "ApiKey"] {
+                let quoted = format!("{value}\"");
+                let ticked = format!("{value}',");
+                let open = format!("\"{scheme}");
+                assert_only_covered(&["Authorization:", scheme, value], 2, 2);
+                assert_only_covered(&["authorization", ":", scheme, value], 3, 3);
+                assert_only_covered(&["Proxy-Authorization:", scheme, value, "HTTP/1.1"], 2, 2);
+                assert_only_covered(&["curl", "-H", "\"Authorization:", scheme, &quoted, "https://example.com"], 4, 4);
+                assert_only_covered(&["curl", "-H", "'Authorization:", scheme, &ticked], 4, 4);
+                assert_only_covered(&["\"Authorization\":", &open, &quoted], 2, 2);
+                assert_only_covered(&[&format!("HTTP_AUTHORIZATION={scheme}"), value], 1, 1);
+                assert_only_covered(&[&format!("Authorization:{scheme}"), value], 1, 1);
+            }
+        }
+        // Without a scheme, a value that looks like one.
+        assert_only_covered(&["Authorization:", "abc123demo"], 1, 1);
+    }
+
+    #[test]
+    fn a_closing_quote_ends_a_value() {
+        // Words given with their x and width: OCR can leave almost no gap at a space.
+        let covered = |words: &[(&str, f32, f32)]| -> Vec<bool> {
+            let words: Vec<Word> = words
+                .iter()
+                .map(|&(text, x, w)| Word { text: text.into(), x, y: 10.0, w, h: 20.0 })
+                .collect();
+            let text = words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
+            let ocr = OcrResult { lines: vec![Line { text, words: words.clone() }] };
+            let hits = detect(&ocr, Categories::default());
+            words.iter().map(|w| word_covered(&hits, w)).collect()
+        };
+        for quote in ['"', '\''] {
+            let open = format!("{quote}password:");
+            let close = format!("demo-value{quote}");
+            assert_eq!(covered(&[(&open, 0.0, 100.0), (&close, 110.0, 110.0), ("next", 223.0, 40.0)]), [false, true, false]);
+            // Without an opening quote it can be a character of the password.
+            assert_eq!(covered(&[("password:", 0.0, 100.0), (&close, 110.0, 110.0), ("next", 223.0, 40.0)]), [false, true, true]);
+        }
+    }
+
+    #[test]
+    fn a_bearer_token_is_covered_after_other_labels_and_alone() {
+        assert_only_covered(&["token:", "Bearer", "madeup-value"], 1, 2);
+        assert_only_covered(&["API_TOKEN:", "\"Bearer", "madeup-value\""], 1, 2);
+        assert_only_covered(&["Bearer", "abc123demo"], 1, 1);
+        assert_only_covered(&["headers", "'Bearer", "abc123demo'"], 2, 2);
+    }
+
+    #[test]
+    fn the_values_of_a_cookie_header_are_covered() {
+        assert_only_covered(&["Cookie:", "session=abc123demo"], 1, 1);
+        assert_only_covered(&["cookie:", "sid=madeup;", "theme=dark;", "csrf=x"], 1, 3);
+        assert_only_covered(&["curl", "-H", "\"Cookie:", "sid=madeup;", "a=b\"", "https://example.com"], 3, 4);
+        assert_only_covered(&["\"Cookie\":", "\"sid=madeup\""], 1, 1);
+        // The attributes of a new cookie are not secrets.
+        assert_only_covered(&["Set-Cookie:", "sid=madeup;", "Path=/;", "HttpOnly"], 1, 1);
+    }
+
+    #[test]
+    fn text_about_authorization_and_cookies_is_left_alone() {
+        for words in [
+            &["Authorization:", "required"][..],
+            &["Authorization:", "Bearer"],
+            &["Authorization:", "Bearer", "<token>"],
+            &["Authorization:", "Bearer", "$TOKEN"],
+            &["Authorization:", "`Bearer", "${token}`"],
+            &["Authorization:", "Bearer", "token"],
+            &["Authorization", "header", "missing"],
+            &["Authorization:", "Digest"],
+            &["Bearer", "token", "authentication"],
+            &["Bearer", "2.0"],
+            &["Basic", "plan", "x2"],
+            &["Basic", "auth"],
+            &["Cookie:", "settings"],
+            &["Cookie", "policy"],
+            &["Cookies:", "accept=all"],
+        ] {
+            let (_, hits) = secret_hits(words);
+            assert!(hits.is_empty(), "{words:?}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn wrapped_credentials_of_a_header_are_covered() {
+        for (text, first) in [
+            ("Authorization: Bearer correct-horse-battery-staple-fake", 22),
+            ("Authorization: Basic bWFkZXVwOm5vdGFyZWFscGFzc3dvcmQ", 21),
+            ("curl -H \"Authorization: Bearer made-up-value-for-tests\"", 31),
+        ] {
+            for cols in first + 1..text.chars().count() {
+                let rows = wrap(text, cols);
+                let mut all: Vec<&str> = rows.iter().map(String::as_str).collect();
+                all.push("user@demo:~$");
+                let ocr = terminal(&all);
+                let hits = detect(&ocr, Categories::default());
+                for l in ocr.lines[1..rows.len()].iter().filter(|l| l.text != "\"") {
+                    assert!(line_covered(&hits, l), "{text} at {cols} columns, {:?}: {hits:?}", l.text);
+                }
+                assert!(line_untouched(&hits, ocr.lines.last().unwrap()), "{text} at {cols}: {hits:?}");
+            }
+        }
     }
 
     #[test]
