@@ -3081,6 +3081,9 @@
       {
         "category": "api-key",
         "text": "notreal-pass",
+        "known_misses": {
+          "windows": "stops reading the line after \"shop:\""
+        },
         "rects": [
           [
             398,
@@ -3343,6 +3346,9 @@
       {
         "category": "api-key",
         "text": "fake-password-123",
+        "known_misses": {
+          "windows": "does not read the line"
+        },
         "rects": [
           [
             201,
@@ -3444,6 +3450,9 @@
       {
         "category": "api-key",
         "text": "just-made-this-up",
+        "known_misses": {
+          "windows": "does not read the value"
+        },
         "rects": [
           [
             470,
@@ -3586,6 +3595,9 @@
       {
         "category": "api-key",
         "text": "sid=abc123demo; theme=dark",
+        "known_misses": {
+          "tesseract": "some versions do not read the column with the names"
+        },
         "rects": [
           [
             427,
@@ -3598,6 +3610,9 @@
       {
         "category": "api-key",
         "text": "demo-value-for-tests",
+        "known_misses": {
+          "tesseract": "some versions do not read the column with the names"
+        },
         "rects": [
           [
             427,
@@ -3740,6 +3755,9 @@
       {
         "category": "api-key",
         "text": "not-a-real-secret",
+        "known_misses": {
+          "windows": "does not read the name"
+        },
         "rects": [
           [
             272,

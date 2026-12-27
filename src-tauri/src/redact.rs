@@ -848,7 +848,8 @@ static LINK_SECRET: LazyLock<Regex> = LazyLock::new(|| {
         // "postgres://user:password@host": to the last "@", so a password can have one.
         r"(?i)[a-z][a-z0-9+.-]*:/{1,2}[^\s/@:]*:(?P<url>[^\s/]+)@[^\s@]",
         r#"|[?&](?P<name>[a-z0-9_.-]+)=(?P<query>[^\s&"'#]+)"#,
-        r#"|\bcurl(?:\.exe)?\s(?:.*\s)?(?:-u|[-—–]{1,2}user)[\s=]+["']?[^\s:"']+:(?P<curl>[^\s"']+)"#,
+        // Windows reads "curl" as "curt", and "curl.exe" can be split.
+        r#"|\bcur[lti1](?:\.\s?exe)?\s(?:.*\s)?(?:[-—–]u|[-—–]{1,2}user)[\s=]+["']?[^\s:"']+:(?P<curl>[^\s"']+)"#,
     ))
     .unwrap()
 });
@@ -870,15 +871,29 @@ fn link_secrets_in(words: &[Word], join: bool) -> Vec<(RangeInclusive<usize>, f3
     // The line as text, and for each byte its word and the x and width of its character.
     let mut text = String::new();
     let mut at: Vec<(usize, f32, f32)> = Vec::new();
+    let (mut x, mut char_w) = (0.0, 0.0);
     for (k, w) in words.iter().enumerate() {
         if k > 0 && (!join || word_gap(&words[k - 1], w) > SPLIT_GAP_SETTING || is_space(&words[k - 1], w)) {
             text.push(' ');
             at.push((k, w.x, 0.0));
         }
-        let char_w = w.w / w.text.chars().count().max(1) as f32;
-        for (i, c) in w.text.chars().enumerate() {
+        // Tesseract can give a word a box that runs over the next ones: then the characters are spread over all.
+        if k == 0 || words[k - 1].x + words[k - 1].w <= w.x + 0.5 * w.h {
+            let (mut end, mut chars) = (k + 1, w.text.chars().count());
+            let mut right = w.x + w.w;
+            while end < words.len() && words[end].x + 0.5 * words[end].h < right {
+                right = right.max(words[end].x + words[end].w);
+                chars += words[end].text.chars().count() + 1;
+                end += 1;
+            }
+            (x, char_w) = (w.x, (right - w.x) / chars.max(1) as f32);
+        } else {
+            x += char_w;
+        }
+        for c in w.text.chars() {
             text.push(c);
-            at.extend(std::iter::repeat_n((k, w.x + i as f32 * char_w, char_w), c.len_utf8()));
+            at.extend(std::iter::repeat_n((k, x, char_w), c.len_utf8()));
+            x += char_w;
         }
     }
     LINK_SECRET
@@ -951,8 +966,10 @@ fn cell_secret_hits(lines: &[Line], used: &[Vec<bool>]) -> Vec<(usize, RangeIncl
             }
             Label::Auth => stands_out(text).then_some(first..=first)?,
             Label::Cookie { set } => {
-                let pairs = c.words.clone().take_while(|&k| all[k].text.contains('=')).count();
-                first..=first + if set { pairs.min(1) } else { pairs }.checked_sub(1)?
+                // OCR can split a pair or read its "=" as a dash, so all of the cell is taken.
+                let is_pair = c.words.clone().any(|k| all[k].text.contains(['=', ';']));
+                let end = c.words.clone().find(|&k| set && all[k].text.ends_with(';'));
+                is_pair.then(|| first..=end.unwrap_or(*c.words.end()))?
             }
         };
         (!used[run.clone()].iter().any(|&u| u)).then_some(run)
@@ -1131,7 +1148,7 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<LabelledValue> {
             }
             Label::Cookie { .. } if !value.contains('=') => continue,
             Label::Cookie { set: false } => {
-                while from + 1 < words.len() && !used[from + 1] && near(from, from + 1) && words[from + 1].text.contains('=') {
+                while from + 1 < words.len() && !used[from + 1] && near(from, from + 1) && words[from + 1].text.contains(['=', ';']) && !closes_quote(words, from) {
                     from += 1;
                 }
             }
@@ -1899,6 +1916,10 @@ mod tests {
             ("Set-Cookie", 0.0, 80.0), ("id=y; Path=/", 300.0, 80.0),
         ]);
         assert_eq!(covered_words(&headers), ["madeup", "sid=x;", "theme=dark", "id=y;"]);
+        // As Windows reads it, and a column about cookies.
+        let ocr = placed(&[("Cookie", 0.0, 0.0), ("Sid—abcl 23demo; theme—dark", 300.0, 0.0)]);
+        assert_eq!(covered_words(&ocr), ["Sid—abcl", "23demo;", "theme—dark"]);
+        assert!(covered_words(&placed(&[("Cookie", 0.0, 0.0), ("Keeps you signed in", 300.0, 0.0)])).is_empty());
     }
 
     #[test]
@@ -1964,6 +1985,7 @@ mod tests {
             ("https://example.com/maps?key=madeup", "madeup"),
             ("curl -u admin:madeup https://example.com", "madeup"),
             ("curl -s --user 'admin:madeup' https://example.com", "madeup"),
+            ("PS C:\\demo> curt. exe —u admin:madeup http://localhost", "madeup"),
         ] {
             let covered = covered_text(text);
             // One character on each side can be under the box.
@@ -1977,6 +1999,10 @@ mod tests {
         let l = boxed(&[("curl", 0.0, 32.0), ("-u", 34.0, 50.0), ("admin:madeup", 52.0, 148.0), ("example.com", 150.0, 240.0)]);
         let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
         assert!(hits.len() == 1 && hits[0].x > 90.0 && hits[0].x < 101.0 && hits[0].x + hits[0].w <= 148.0, "{hits:?}");
+        // A box that runs over the words after it, as tesseract gives it. The password is at 128..224.
+        let l = boxed(&[("postgres://shop:made-up-pass@db.", 0.0, 380.0), ("local:", 256.0, 304.0), ("5432/shop", 304.0, 376.0)]);
+        let hits = detect(&OcrResult { lines: vec![l] }, Categories::default());
+        assert!(hits.len() == 1 && hits[0].x <= 128.0 && hits[0].x > 110.0 && hits[0].x + hits[0].w >= 224.0, "{hits:?}");
         let l = boxed(&[("redis://:", 0.0, 72.0), ("cache-demo@cache:6379", 74.0, 242.0)]);
         let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
         assert!(hits.len() == 1 && hits[0].x <= 74.0 && hits[0].x + hits[0].w < 172.0, "{hits:?}");

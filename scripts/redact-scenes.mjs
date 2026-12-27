@@ -28,6 +28,7 @@ export const scenes = ({ S, D }) => {
   const prompt = `${span("#a6e3a1", "demo@laptop")} ${span("#89b4fa", "~/shop")} $`;
   const LIGHT = { bg: "#ffffff", bar: "#e9ebee", fg: "#1f2328" };
   const network = ({ dark }) => {
+    const noNames = dark ? undefined : { tesseract: "some versions do not read the column with the names" };
     const c = dark ? { bg: "#202124", side: "#292a2d", fg: "#e8eaed", dim: "#9aa0a6", line: "#3c4043" } : { bg: "#fff", side: "#f1f3f4", fg: "#202124", dim: "#5f6368", line: "#dadce0" };
     const row = ([k, v]) => `<div style="display:flex;padding:3px 0"><div style="width:190px;color:${c.dim}">${k}</div><div style="flex:1">${v}</div></div>`;
     return win("DevTools - localhost:3000", `<div style="display:flex;font:12px/1.5 ${UI}">
@@ -39,9 +40,9 @@ export const scenes = ({ S, D }) => {
           ["Accept", D("application/json")],
           ["Authorization", `Bearer ${key("made-up-token-42")}`],
           ["Cache-Control", D("no-cache")],
-          ["Cookie", key("sid=abc123demo; theme=dark")],
+          ["Cookie", key("sid=abc123demo; theme=dark", noNames)],
           ["Host", D("localhost:3000")],
-          ["X-Api-Key", key("demo-value-for-tests")],
+          ["X-Api-Key", key("demo-value-for-tests", noNames)],
         ].map(row).join("")}
       </div></div>`, { bg: c.bg, bar: c.side, fg: c.fg });
   };
@@ -57,7 +58,7 @@ export const scenes = ({ S, D }) => {
         `${prompt} docker run -e POSTGRES_PASSWORD=${key("winter-demo-pass")} -p ${D("5432:5432")} ${D("postgres:16")}`,
         `${prompt} curl -s -H "Authorization: Bearer ${key("abc123-demo")}" ${D("http://localhost:3000/orders")}`,
         D(`{"orders": 12, "status": "ok"}`),
-        `${prompt} psql postgres://shop:${key("notreal-pass")}@db.local:5432/shop`,
+        `${prompt} psql postgres://shop:${key("notreal-pass", { windows: "stops reading the line after \"shop:\"" })}@db.local:5432/shop`,
         `${prompt} deploy --token ${key("made-up-deploy-7")} --region ${D("eu-west-1")}`,
         D("Deployed in 14 seconds"),
       ])),
@@ -89,7 +90,7 @@ export const scenes = ({ S, D }) => {
       about: "Container logs with a coloured service name before each line",
       html: win("docker compose logs", pre([
         `${span("#89dceb", "db-1  |")} ${D("ready to accept connections")}`,
-        `${span("#f9e2af", "api-1 |")} DB_PASSWORD=${key("fake-password-123")}`,
+        `${span("#f9e2af", "api-1 |")} DB_PASSWORD=${key("fake-password-123", { windows: "does not read the line" })}`,
         `${span("#f9e2af", "api-1 |")} connecting to redis://:${key("cache-demo-pass")}@cache:6379`,
         `${span("#f9e2af", "api-1 |")} ${span("#a6e3a1", "INFO")} ${D("listening on port 3000")}`,
         `${span("#f9e2af", "api-1 |")} ${span("#f38ba8", "WARN")} login failed, password: ${key("Spring2026demo")}`,
@@ -110,7 +111,7 @@ export const scenes = ({ S, D }) => {
           `  region: ${span("#a6e3a1", `"${D("eu-west-1")}"`)},`,
           `  retries: ${D("3")},`,
           `};`,
-          `const client_secret = ${span("#a6e3a1", `'${key("just-made-this-up")}'`)};`,
+          `const client_secret = ${span("#a6e3a1", `'${key("just-made-this-up", { windows: "does not read the value" })}'`)};`,
           `const passwordField = ${D("document.querySelector")}("input");`,
         ].map((l, i) => `${span("#6c7086", String(i + 1).padStart(2))}  ${l}`))}</div></div>`, { width: 900 }),
     },
@@ -134,7 +135,7 @@ export const scenes = ({ S, D }) => {
       html: win("Project settings", table([
         ["NODE_ENV", D("production")],
         ["DATABASE_PASSWORD", key("fake-password-123")],
-        ["STRIPE_SECRET_KEY", key("not-a-real-secret")],
+        ["STRIPE_SECRET_KEY", key("not-a-real-secret", { windows: "does not read the name" })],
         ["LOG_LEVEL", D("debug")],
         ["SESSION_SECRET", key("keyboard-cat-demo")],
         ["PASSWORD_MIN_LENGTH", D("12")],
