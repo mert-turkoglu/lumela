@@ -11,6 +11,7 @@
 import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { scenes } from "./redact-scenes.mjs";
 
 const out = join(import.meta.dirname, "..", "src-tauri", "tests", "fixtures", "redact");
 mkdirSync(out, { recursive: true });
@@ -292,6 +293,7 @@ const cases = [
       D("Done"),
     ]),
   })),
+  ...scenes({ S, D }),
 ];
 
 const browser = await chromium.launch({ executablePath, headless: true });

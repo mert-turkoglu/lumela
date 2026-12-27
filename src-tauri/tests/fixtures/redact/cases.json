@@ -3037,5 +3037,918 @@
         ]
       }
     ]
+  },
+  {
+    "file": "scene-terminal.png",
+    "about": "A terminal window with a coloured prompt and secrets inside commands",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "demo-token-only-42",
+        "rects": [
+          [
+            364,
+            116,
+            152,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "winter-demo-pass",
+        "rects": [
+          [
+            491,
+            137,
+            135,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "abc123-demo",
+        "rects": [
+          [
+            508,
+            158,
+            93,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "notreal-pass",
+        "rects": [
+          [
+            398,
+            200,
+            101,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-deploy-7",
+        "rects": [
+          [
+            347,
+            221,
+            135,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "On branch main, nothing to commit",
+        "rects": [
+          [
+            44,
+            95,
+            278,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "5432:5432",
+        "rects": [
+          [
+            659,
+            137,
+            76,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "postgres:16",
+        "rects": [
+          [
+            744,
+            137,
+            93,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "http://localhost:3000/orders",
+        "rects": [
+          [
+            617,
+            158,
+            236,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "{\"orders\": 12, \"status\": \"ok\"}",
+        "rects": [
+          [
+            44,
+            179,
+            253,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "eu-west-1",
+        "rects": [
+          [
+            567,
+            221,
+            76,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Deployed in 14 seconds",
+        "rects": [
+          [
+            44,
+            242,
+            185,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-browser.png",
+    "about": "A browser window with a token in the address bar and a table of keys",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "made-up-reset-42",
+        "rects": [
+          [
+            229,
+            73,
+            114,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "demo-recovery-7731",
+        "rects": [
+          [
+            48,
+            205,
+            132,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "example.com/reset",
+        "rects": [
+          [
+            58,
+            73,
+            120,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Choose a new password",
+        "rects": [
+          [
+            48,
+            119,
+            211,
+            22
+          ]
+        ]
+      },
+      {
+        "text": "Use at least 12 characters. Forgot it again? Contact support.",
+        "rects": [
+          [
+            48,
+            148,
+            379,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Password last changed on 2026-11-30",
+        "rects": [
+          [
+            48,
+            239,
+            243,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-powershell.png",
+    "about": "A PowerShell window with secrets in variables and options",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            314,
+            74,
+            143,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-pass-5",
+        "rects": [
+          [
+            297,
+            116,
+            118,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "notreal-token-9",
+        "rects": [
+          [
+            331,
+            137,
+            126,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "westeurope",
+        "rects": [
+          [
+            322,
+            95,
+            84,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "http://localhost:3000",
+        "rects": [
+          [
+            423,
+            116,
+            177,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Everything up-to-date",
+        "rects": [
+          [
+            44,
+            158,
+            177,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-logs.png",
+    "about": "Container logs with a coloured service name before each line",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            201,
+            94,
+            133,
+            15
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "cache-demo-pass",
+        "rects": [
+          [
+            287,
+            113,
+            117,
+            15
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Spring2026demo",
+        "rects": [
+          [
+            334,
+            152,
+            110,
+            15
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "ready to accept connections",
+        "rects": [
+          [
+            107,
+            74,
+            211,
+            15
+          ]
+        ]
+      },
+      {
+        "text": "listening on port 3000",
+        "rects": [
+          [
+            146,
+            133,
+            172,
+            15
+          ]
+        ]
+      },
+      {
+        "text": "GET /health 200 3ms",
+        "rects": [
+          [
+            107,
+            172,
+            149,
+            15
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-editor.png",
+    "about": "A code editor with a file tree, tabs and line numbers",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "demo-key-in-code",
+        "rects": [
+          [
+            368,
+            137,
+            135,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Hunter2-example",
+        "rects": [
+          [
+            402,
+            158,
+            126,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "just-made-this-up",
+        "rects": [
+          [
+            470,
+            242,
+            143,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "eu-west-1",
+        "rects": [
+          [
+            368,
+            179,
+            76,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "3",
+        "rects": [
+          [
+            368,
+            200,
+            8,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "document.querySelector",
+        "rects": [
+          [
+            461,
+            263,
+            185,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-diff.png",
+    "about": "A diff with red and green lines",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "old-demo-pass",
+        "rects": [
+          [
+            128,
+            83,
+            102,
+            15
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "new-demo-pass",
+        "rects": [
+          [
+            128,
+            104,
+            102,
+            15
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "sample-token-9",
+        "rects": [
+          [
+            136,
+            145,
+            110,
+            15
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "shop",
+        "rects": [
+          [
+            97,
+            62,
+            31,
+            15
+          ]
+        ]
+      },
+      {
+        "text": "2",
+        "rects": [
+          [
+            128,
+            124,
+            8,
+            15
+          ]
+        ]
+      },
+      {
+        "text": "shop:1.4.2",
+        "rects": [
+          [
+            105,
+            166,
+            78,
+            15
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-network-light.png",
+    "about": "Request headers in a browser's developer tools",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "made-up-token-42",
+        "rects": [
+          [
+            466,
+            115,
+            101,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "sid=abc123demo; theme=dark",
+        "rects": [
+          [
+            427,
+            163,
+            165,
+            14
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "demo-value-for-tests",
+        "rects": [
+          [
+            427,
+            211,
+            113,
+            14
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "application/json",
+        "rects": [
+          [
+            427,
+            91,
+            85,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "no-cache",
+        "rects": [
+          [
+            427,
+            139,
+            51,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "localhost:3000",
+        "rects": [
+          [
+            427,
+            187,
+            78,
+            14
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-network-dark.png",
+    "about": "Request headers in dark developer tools at 150%",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "made-up-token-42",
+        "rects": [
+          [
+            699,
+            173,
+            152,
+            21
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "sid=abc123demo; theme=dark",
+        "rects": [
+          [
+            641,
+            245,
+            247,
+            21
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "demo-value-for-tests",
+        "rects": [
+          [
+            641,
+            317,
+            169,
+            21
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "application/json",
+        "rects": [
+          [
+            641,
+            137,
+            128,
+            21
+          ]
+        ]
+      },
+      {
+        "text": "no-cache",
+        "rects": [
+          [
+            641,
+            209,
+            76,
+            21
+          ]
+        ]
+      },
+      {
+        "text": "localhost:3000",
+        "rects": [
+          [
+            641,
+            281,
+            118,
+            21
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-variables.png",
+    "about": "Environment variables in a hosting dashboard, name and value in columns",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "fake-password-123",
+        "rects": [
+          [
+            272,
+            101,
+            133,
+            15
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "not-a-real-secret",
+        "rects": [
+          [
+            272,
+            134,
+            133,
+            15
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "keyboard-cat-demo",
+        "rects": [
+          [
+            272,
+            201,
+            133,
+            15
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "production",
+        "rects": [
+          [
+            272,
+            68,
+            78,
+            15
+          ]
+        ]
+      },
+      {
+        "text": "debug",
+        "rects": [
+          [
+            272,
+            168,
+            39,
+            15
+          ]
+        ]
+      },
+      {
+        "text": "12",
+        "rects": [
+          [
+            272,
+            234,
+            16,
+            15
+          ]
+        ]
+      },
+      {
+        "text": "eu-west-1",
+        "rects": [
+          [
+            272,
+            267,
+            70,
+            15
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-form.png",
+    "about": "A settings form with each label above its field",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "demo-key-in-form",
+        "rects": [
+          [
+            63,
+            180,
+            114,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "made-up-secret-7",
+        "rects": [
+          [
+            63,
+            246,
+            114,
+            16
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "Autumn2026demo",
+        "rects": [
+          [
+            63,
+            378,
+            116,
+            16
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "Demo shop",
+        "rects": [
+          [
+            63,
+            114,
+            72,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Europe (Frankfurt)",
+        "rects": [
+          [
+            63,
+            312,
+            112,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "Save changes",
+        "rects": [
+          [
+            66,
+            428,
+            88,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-chat.png",
+    "about": "A chat where somebody shares a login",
+    "secrets": [
+      {
+        "category": "api-key",
+        "text": "staging-demo-42",
+        "rects": [
+          [
+            161,
+            158,
+            116,
+            17
+          ]
+        ]
+      },
+      {
+        "category": "api-key",
+        "text": "tok-demo-8841",
+        "rects": [
+          [
+            159,
+            212,
+            105,
+            17
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "Can somebody open the staging site?",
+        "rects": [
+          [
+            48,
+            104,
+            255,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "Thanks, the password is wrong though",
+        "rects": [
+          [
+            48,
+            266,
+            260,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "Did you reset the password yesterday?",
+        "rects": [
+          [
+            48,
+            320,
+            261,
+            17
+          ]
+        ]
+      }
+    ]
   }
 ]
