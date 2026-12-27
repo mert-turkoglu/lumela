@@ -724,9 +724,9 @@ fn almost_password(name: &str) -> bool {
 /// Whether `name`, the text before the `:` or `=` in word `k`, is a label, on its own or together with the
 /// words right before it: OCR reads the "_" of "SECRET_KEY" as a space, and people write "API key:".
 fn is_secret_label(words: &[Word], k: usize, name: &str) -> bool {
-    // A "_" is left at the start when OCR splits a name before it ("AWS _SECRET_ACCESS_KEY").
+    // At the start: a "_" when OCR splits a name before it ("AWS _SECRET_ACCESS_KEY"), the "+" of a diff, "$" or "--".
     let clean = |t: &str| {
-        t.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '[' | ']' | '(' | ')')).trim_start_matches(['_', '-', '.']).to_string()
+        t.trim_start_matches(|c: char| !c.is_alphanumeric()).trim_end_matches(['"', '\'', '`', ']', ')']).to_string()
     };
     let mut label = clean(name);
     if is_secret_name(&label) {
@@ -779,13 +779,27 @@ fn value_end(words: &[Word], first: usize, used: &[bool], max_gap: f32) -> usize
     while last + 1 < words.len() && !used.get(last + 1).is_some_and(|&u| u) {
         let (a, b) = (&words[last], &words[last + 1]);
         let gap = word_gap(a, b);
-        let dash = a.text.ends_with(['-', '_', '—', '–']) || b.text.starts_with(['-', '_', '—', '–']);
-        if !(gap <= max_gap || (dash && gap <= 1.0)) || closes_quote(words, last) {
+        // "-p" and "--region" after a space are the next option of a command.
+        let option = OPTION.is_match(&b.text) && (is_space(a, b) || wide_as_others(words, last));
+        let dash = a.text.ends_with(['-', '_', '—', '–']) || (b.text.starts_with(['-', '_', '—', '–']) && !option);
+        if !((gap <= max_gap && !is_space(a, b)) || (dash && gap <= 1.0)) || option || closes_quote(words, last) {
             break;
         }
         last += 1;
     }
     last
+}
+
+/// An option of a command: "-p" or "--region", also with the "--" read as one dash.
+static OPTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:-[A-Za-z]$|(?:--|[—–]-?)[A-Za-z])").unwrap());
+
+/// Whether the gap after word `i` is like the others on its line. Vision's boxes are so wide that its spaces are
+/// only a few pixels, so a narrow gap is no proof that a word was split.
+fn wide_as_others(words: &[Word], i: usize) -> bool {
+    let mut gaps: Vec<f32> = words.windows(2).map(|p| word_gap(&p[0], &p[1])).collect();
+    let gap = gaps[i];
+    gaps.sort_by(f32::total_cmp);
+    gaps.len() >= 3 && gap >= 0.6 * gaps[gaps.len() / 2]
 }
 
 /// Whether word `i` ends with the second quote of a pair opened on this line. What comes after it is not part of
@@ -805,6 +819,197 @@ const SPLIT_GAP_SETTING: f32 = 0.5;
 /// The space between two words on a line, in line heights.
 fn word_gap(a: &Word, b: &Word) -> f32 {
     (b.x - (a.x + a.w)) / a.h.max(b.h)
+}
+
+/// Whether the gap between two words is a space of a fixed-width font: about as wide as a character. Engines draw
+/// boxes of different heights, so [`word_gap`] alone does not tell.
+fn is_space(a: &Word, b: &Word) -> bool {
+    let chars = a.text.chars().count() + b.text.chars().count();
+    word_gap(a, b) > SPLIT_GAP && b.x - (a.x + a.w) > 0.85 * (a.w + b.w) / chars.max(1) as f32
+}
+
+/// Whether a value stands out from normal words, for a label without a `:` or `=`: with a digit, two separators
+/// ("keyboard-cat-demo") or random characters. Not a number, a date, a link, a word like "Required" or the next
+/// label ("City:Ankara", "LOG_LEVEL=debug").
+fn stands_out(value: &str) -> bool {
+    static NAMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[_.-]*\p{L}[\p{L}_.-]*[:=][^=]").unwrap());
+    let v = unquoted(value);
+    secret_value_ok(v)
+        && v.chars().count() >= 6
+        && v.contains(char::is_alphabetic)
+        && !v.contains("://")
+        && !NAMED.is_match(v)
+        && (v.contains(|c: char| c.is_ascii_digit()) || v.matches(['-', '_', '—', '–']).count() >= 2 || looks_random(v))
+}
+
+/// Secrets inside a link or after `curl -u`.
+static LINK_SECRET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        // "postgres://user:password@host": to the last "@", so a password can have one.
+        r"(?i)[a-z][a-z0-9+.-]*:/{1,2}[^\s/@:]*:(?P<url>[^\s/]+)@[^\s@]",
+        r#"|[?&](?P<name>[a-z0-9_.-]+)=(?P<query>[^\s&"'#]+)"#,
+        // Windows reads "curl" as "curt", and "curl.exe" can be split.
+        r#"|\bcur[lti1](?:\.\s?exe)?\s(?:.*\s)?(?:[-—–]u|[-—–]{1,2}user)[\s=]+["']?[^\s:"']+:(?P<curl>[^\s"']+)"#,
+    ))
+    .unwrap()
+});
+
+/// The words a secret in a link is in, and the x where it starts and ends. Looked for in the words as OCR gives
+/// them, and then with the ones close together as one: a link can be split ("redis://: secret@cache"), and in
+/// Vision's boxes a space is not wider than such a split.
+fn link_secret_hits(words: &[Word]) -> Vec<(RangeInclusive<usize>, f32, f32)> {
+    let mut out = link_secrets_in(words, false);
+    for (run, x0, x1) in link_secrets_in(words, true) {
+        if !out.iter().any(|(r, ..)| r.start() <= run.end() && run.start() <= r.end()) {
+            out.push((run, x0, x1));
+        }
+    }
+    out
+}
+
+fn link_secrets_in(words: &[Word], join: bool) -> Vec<(RangeInclusive<usize>, f32, f32)> {
+    // The line as text, and for each byte its word and the x and width of its character.
+    let mut text = String::new();
+    let mut at: Vec<(usize, f32, f32)> = Vec::new();
+    let (mut x, mut char_w) = (0.0, 0.0);
+    for (k, w) in words.iter().enumerate() {
+        if k > 0 && (!join || word_gap(&words[k - 1], w) > SPLIT_GAP_SETTING || is_space(&words[k - 1], w)) {
+            text.push(' ');
+            at.push((k, w.x, 0.0));
+        }
+        // Tesseract can give a word a box that runs over the next ones: then the characters are spread over all.
+        if k == 0 || words[k - 1].x + words[k - 1].w <= w.x + 0.5 * w.h {
+            let (mut end, mut chars) = (k + 1, w.text.chars().count());
+            let mut right = w.x + w.w;
+            while end < words.len() && words[end].x + 0.5 * words[end].h < right {
+                right = right.max(words[end].x + words[end].w);
+                chars += words[end].text.chars().count() + 1;
+                end += 1;
+            }
+            (x, char_w) = (w.x, (right - w.x) / chars.max(1) as f32);
+        } else {
+            x += char_w;
+        }
+        for c in w.text.chars() {
+            text.push(c);
+            at.extend(std::iter::repeat_n((k, x, char_w), c.len_utf8()));
+            x += char_w;
+        }
+    }
+    LINK_SECRET
+        .captures_iter(&text)
+        .filter_map(|c| {
+            let named = c.name("name").is_none_or(|n| n.as_str().eq_ignore_ascii_case("key") || is_secret_name(n.as_str()));
+            let m = c.name("url").or(c.name("query")).or(c.name("curl")).filter(|m| named && secret_value_ok(m.as_str()))?;
+            let ((first, x0, w0), (last, x1, w1)) = (at[m.start()], at[m.end() - 1]);
+            // A character of margin inside the words: the ":" and "@" around it say nothing.
+            let (a, b) = (&words[first], &words[last]);
+            Some((first..=last, (x0 - w0).max(a.x), (x1 + 2.0 * w1).min(b.x + b.w)))
+        })
+        .collect()
+}
+
+/// A piece of a line with space around it, as in a table or a form: its line, words and place.
+struct Cell {
+    line: usize,
+    words: RangeInclusive<usize>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+fn cells(lines: &[Line]) -> Vec<Cell> {
+    let mut out = Vec::new();
+    for (line, l) in lines.iter().enumerate() {
+        let mut first = 0;
+        for k in 0..l.words.len() {
+            if k + 1 == l.words.len() || word_gap(&l.words[k], &l.words[k + 1]) > 1.0 {
+                let (x, y, w, h) = union(&l.words[first..=k].iter().collect::<Vec<_>>());
+                out.push(Cell { line, words: first..=k, x, y, w, h });
+                first = k + 1;
+            }
+        }
+    }
+    out
+}
+
+/// What a cell is the label of, when it is only a name: "API key", "DB_PASSWORD", "Cookie", "Password *".
+fn cell_label(words: &[Word]) -> Option<Label> {
+    let mut words: Vec<Word> = words
+        .iter()
+        .map(|w| {
+            // A whole word can be read in look-alike letters ("АРІ key").
+            let text: String = w.text.chars().map(|c| latin_lookalike(c).unwrap_or(c)).collect();
+            Word { text: text.trim_end_matches([':', '*']).to_string(), ..w.clone() }
+        })
+        .collect();
+    words.retain(|w| !w.text.is_empty());
+    let k = words.len().checked_sub(1).filter(|&k| k < 3)?;
+    label_kind(&words, k, &words[k].text)
+}
+
+/// Values in a table or a form, where the label has no `:` or `=`: in the next column of the same row, or right
+/// below the label. Only values that do not look like normal text, see [`stands_out`].
+fn cell_secret_hits(lines: &[Line], used: &[Vec<bool>]) -> Vec<(usize, RangeInclusive<usize>)> {
+    let cells = cells(lines);
+    let words = |c: &Cell| &lines[c.line].words[c.words.clone()];
+    let labels: Vec<Option<Label>> = cells.iter().map(|c| cell_label(words(c))).collect();
+    let value = |kind: Label, c: &Cell| -> Option<RangeInclusive<usize>> {
+        let (all, used, first) = (&lines[c.line].words, &used[c.line], *c.words.start());
+        let text = &all[first].text;
+        let run = match kind {
+            Label::Secret => stands_out(text).then(|| first..=value_end(all, first, used, SPLIT_GAP))?,
+            Label::Auth if is_auth_scheme(text) => {
+                let ok = c.words.contains(&(first + 1)) && secret_value_ok(&all[first + 1].text);
+                ok.then(|| first + 1..=value_end(all, first + 1, used, SPLIT_GAP))?
+            }
+            Label::Auth => stands_out(text).then_some(first..=first)?,
+            Label::Cookie { set } => {
+                // OCR can split a pair or read its "=" as a dash, so all of the cell is taken.
+                let is_pair = c.words.clone().any(|k| all[k].text.contains(['=', ';']));
+                let end = c.words.clone().find(|&k| set && all[k].text.ends_with(';'));
+                is_pair.then(|| first..=end.unwrap_or(*c.words.end()))?
+            }
+        };
+        (!used[run.clone()].iter().any(|&u| u)).then_some(run)
+    };
+    // A made-up value can end like a name ("not-a-real-secret"), but a name with a "_" is the next label.
+    let can_be_value = |i: usize| labels[i].is_none() || words(&cells[i]).iter().all(|w| w.text.contains('-') && !w.text.contains('_'));
+    let mut out = Vec::new();
+    let mut taken = vec![false; cells.len()];
+    // Rows first, so that a value is not taken for the label of the one below it.
+    for below in [false, true] {
+        let mut done = Vec::new();
+        for (n, l) in cells.iter().enumerate() {
+            let Some(kind) = labels[n].filter(|_| !taken[n] && !used[l.line][*l.words.start()]) else { continue };
+            let middle = l.y + l.h / 2.0;
+            let others = (0..cells.len()).filter(|&i| i != n && can_be_value(i));
+            let found = if below {
+                others
+                    .filter(|&i| {
+                        let c = &cells[i];
+                        (c.x - l.x).abs() < 1.5 * l.h && c.y > middle && c.y - (l.y + l.h) < 2.0 * l.h
+                    })
+                    .min_by(|&a, &b| cells[a].y.total_cmp(&cells[b].y))
+            } else {
+                others
+                    .filter(|&i| {
+                        let c = &cells[i];
+                        // The boxes of a label and its value can touch.
+                        let away = c.x - (l.x + l.w);
+                        away > -0.5 * l.h && away < 40.0 * l.h && (c.y + c.h / 2.0 - middle).abs() < 0.6 * l.h.max(c.h)
+                    })
+                    .min_by(|&a, &b| cells[a].x.total_cmp(&cells[b].x))
+            };
+            if let Some((i, run)) = found.and_then(|i| Some((i, value(kind, &cells[i])?))) {
+                done.extend([n, i]);
+                out.push((cells[i].line, run));
+            }
+        }
+        done.into_iter().for_each(|i| taken[i] = true);
+    }
+    out
 }
 
 /// The header that carries credentials, also as "HTTP_AUTHORIZATION" or "Proxy-Authorization".
@@ -843,6 +1048,9 @@ fn is_auth_scheme(text: &str) -> bool {
     matches!(unquoted(text).to_ascii_lowercase().as_str(), "bearer" | "basic" | "token" | "apikey")
 }
 
+/// The scope of a PowerShell variable.
+static SCOPE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\$(?:env|global|script|local|private):").unwrap());
+
 /// The words a value after a label is in, the x where it starts, and the gap allowed inside it.
 struct LabelledValue {
     first: usize,
@@ -867,10 +1075,14 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<LabelledValue> {
         if used[k] {
             continue;
         }
-        let sep_at = w.text.find([':', '=']).or_else(|| misread_separator(&w.text));
+        // OCR can read the "-" of a list or a diff as "=" ("=password: x").
+        // The name in PowerShell's "$env:DB_PASSWORD" comes after the first ":".
+        let scope = SCOPE.find(&w.text).map_or(0, |m| m.end());
+        let name_at = scope + w.text[scope..].find(char::is_alphanumeric).unwrap_or(0);
+        let sep_at = w.text[name_at..].find([':', '=']).map(|i| i + name_at).or_else(|| misread_separator(&w.text));
         let (label, rest) = match sep_at {
-            Some(i) => (&w.text[..i], Some(i)),
-            None => (w.text.as_str(), None),
+            Some(i) => (&w.text[scope..i], Some(i)),
+            None => (&w.text[scope..], None),
         };
         let Some(kind) = label_kind(words, k, label) else { continue };
         let dash = rest.is_some_and(|i| !w.text[i..].starts_with([':', '=']));
@@ -896,6 +1108,24 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<LabelledValue> {
                     value_at(k + 1, skip)
                 }
             }
+            None if k + 1 < words.len() && near(k, k + 1) && kind == Label::Secret => {
+                let next = &words[k + 1].text;
+                if w.text.starts_with("--") || w.text.starts_with(['—', '–']) {
+                    // "--token abc", but not "--token --verbose"
+                    value_at(k + 1, 0).filter(|_| !next.starts_with(['-', '—', '–']))
+                } else if next == "is" && k + 2 < words.len() && near(k + 1, k + 2) && stands_out(&words[k + 2].text) {
+                    // "the token is abc-123-x", but not "the password is wrong"
+                    value_at(k + 2, 0)
+                } else if next.chars().count() >= 8
+                    && stands_out(next)
+                    && (next.contains(|c: char| c.is_ascii_digit()) || next.trim_end_matches([';', ',']).ends_with(['"', '\'']))
+                {
+                    // "token abc-1234", or a "=" that OCR did not read
+                    value_at(k + 1, 0)
+                } else {
+                    None
+                }
+            }
             None => None,
         };
         let Some((mut first, mut skip)) = found else { continue };
@@ -918,7 +1148,7 @@ fn labelled_secret_hits(words: &[Word], used: &[bool]) -> Vec<LabelledValue> {
             }
             Label::Cookie { .. } if !value.contains('=') => continue,
             Label::Cookie { set: false } => {
-                while from + 1 < words.len() && !used[from + 1] && near(from, from + 1) && words[from + 1].text.contains('=') {
+                while from + 1 < words.len() && !used[from + 1] && near(from, from + 1) && words[from + 1].text.contains(['=', ';']) && !closes_quote(words, from) {
                     from += 1;
                 }
             }
@@ -1106,6 +1336,16 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
             let runs = national_id_hits(&line.words, used);
             cover(&mut hits, used, &line.words, Category::NationalId, runs);
         }
+        // Before emails: "postgres://user:password@host.com" looks like one.
+        if cats.api_keys {
+            for (run, x0, x1) in link_secret_hits(&line.words) {
+                if used[run.clone()].iter().any(|&u| u) || line.words[run.clone()].iter().any(|w| is_api_key(&w.text)) {
+                    continue;
+                }
+                used[run.clone()].fill(true);
+                hits.push(Hit { x: x0, w: x1 - x0, ..hit(Category::ApiKey, &line.words[run].iter().collect::<Vec<_>>()) });
+            }
+        }
         for k in 0..line.words.len() {
             let w = &line.words[k];
             if used[k] {
@@ -1156,6 +1396,19 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
             hits.extend(custom_word_hits(&line.words, &custom, used));
         }
         key_words.push(keys);
+    }
+
+    if cats.api_keys {
+        for (i, run) in cell_secret_hits(&ocr.lines, &used_lines) {
+            if used_lines[i][run.clone()].iter().any(|&u| u) {
+                continue;
+            }
+            let words = &ocr.lines[i].words;
+            if run.end() + 1 == words.len() {
+                ends_in_value[i] = Some(SPLIT_GAP);
+            }
+            cover(&mut hits, &mut used_lines[i], words, Category::ApiKey, [run]);
+        }
     }
 
     // A key or a labelled value that does not fit on one line continues at the start of the next one.
@@ -1601,9 +1854,13 @@ mod tests {
 
     #[test]
     fn a_value_far_from_its_label_is_not_its_value() {
-        let mut l = line(&["password:", "hunter2"]);
-        l.words[1].x += 400.0;
-        assert!(detect(&OcrResult { lines: vec![l] }, Categories::default()).is_empty());
+        // In a table the columns can be far apart, so there it depends on what the value looks like.
+        for (value, away, covered) in [("hunter2", 400.0, true), ("settings", 400.0, false), ("hunter2", 1000.0, false)] {
+            let mut l = line(&["password:", value]);
+            l.words[1].x += away;
+            let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+            assert_eq!(word_covered(&hits, &l.words[1]), covered, "{value} at {away}: {hits:?}");
+        }
     }
 
     #[test]
@@ -1617,6 +1874,203 @@ mod tests {
     fn labelled_values_follow_the_api_key_switch() {
         let l = line(&["password:", "hunter2"]);
         assert!(detect(&OcrResult { lines: vec![l] }, Categories { api_keys: false, ..Default::default() }).is_empty());
+    }
+
+    /// Words as (text, x, y), each on a line of its own as in a table, 10 px a character and 20 px high.
+    fn placed(items: &[(&str, f32, f32)]) -> OcrResult {
+        let lines = items
+            .iter()
+            .map(|&(text, x, y)| {
+                let mut at = x;
+                let words = text
+                    .split(' ')
+                    .map(|t| {
+                        let w = Word { text: t.into(), x: at, y, w: t.chars().count() as f32 * 10.0, h: 20.0 };
+                        at += w.w + 8.0;
+                        w
+                    })
+                    .collect();
+                Line { text: text.into(), words }
+            })
+            .collect();
+        OcrResult { lines }
+    }
+
+    /// The texts of the words that are covered.
+    fn covered_words(ocr: &OcrResult) -> Vec<String> {
+        let hits = detect(ocr, Categories::default());
+        ocr.lines.iter().flat_map(|l| &l.words).filter(|w| word_covered(&hits, w)).map(|w| w.text.clone()).collect()
+    }
+
+    #[test]
+    fn a_value_in_the_next_column_is_covered() {
+        for name in ["DATABASE_PASSWORD", "API key", "Client secret", "X-Api-Key", "АРІ key", "Password *", "Şifre", "token:"] {
+            for value in ["fake-password-123", "keyboard-cat-demo", "Autumn2026"] {
+                let ocr = placed(&[("Region", 0.0, 0.0), ("eu-west-1", 400.0, 0.0), (name, 0.0, 40.0), (value, 400.0, 43.0), ("Port", 0.0, 80.0), ("app-8080-x", 400.0, 80.0)]);
+                assert_eq!(covered_words(&ocr), [value], "{name}");
+            }
+        }
+        let headers = placed(&[
+            ("Authorization", 0.0, 0.0), ("Bearer madeup", 300.0, 0.0),
+            ("Cookie", 0.0, 40.0), ("sid=x; theme=dark", 300.0, 40.0),
+            ("Set-Cookie", 0.0, 80.0), ("id=y; Path=/", 300.0, 80.0),
+        ]);
+        assert_eq!(covered_words(&headers), ["madeup", "sid=x;", "theme=dark", "id=y;"]);
+        // As Windows reads it, and a column about cookies.
+        let ocr = placed(&[("Cookie", 0.0, 0.0), ("Sid—abcl 23demo; theme—dark", 300.0, 0.0)]);
+        assert_eq!(covered_words(&ocr), ["Sid—abcl", "23demo;", "theme—dark"]);
+        assert!(covered_words(&placed(&[("Cookie", 0.0, 0.0), ("Keeps you signed in", 300.0, 0.0)])).is_empty());
+    }
+
+    #[test]
+    fn a_value_in_the_next_column_is_covered_when_ocr_gives_the_row_as_one_line() {
+        let mut ocr = placed(&[("Password", 0.0, 0.0), ("made-up-value", 300.0, 0.0)]);
+        let value = ocr.lines.pop().unwrap();
+        ocr.lines[0].words.extend(value.words);
+        assert_eq!(covered_words(&ocr), ["made-up-value"]);
+    }
+
+    #[test]
+    fn a_value_below_its_label_is_covered() {
+        let form = placed(&[
+            ("Store name", 0.0, 0.0), ("demo-shop-42", 10.0, 35.0),
+            ("API key", 0.0, 80.0), ("demo-key-in-form", 10.0, 115.0),
+            ("Password", 0.0, 160.0), ("Autumn2026demo", 10.0, 195.0),
+            ("Save changes", 10.0, 240.0),
+        ]);
+        assert_eq!(covered_words(&form), ["demo-key-in-form", "Autumn2026demo"]);
+        // Values that end like a label, one below the other.
+        let rows = placed(&[
+            ("STRIPE_SECRET", 0.0, 0.0), ("not-a-real-secret", 300.0, 0.0),
+            ("REGION", 0.0, 35.0), ("eu-west-1", 300.0, 35.0),
+        ]);
+        assert_eq!(covered_words(&rows), ["not-a-real-secret"]);
+        // Two labels next to each other, each with its value below.
+        let columns = placed(&[("API key", 0.0, 0.0), ("Password", 300.0, 0.0), ("made-up-1", 5.0, 35.0), ("made-up-2", 305.0, 35.0)]);
+        assert_eq!(covered_words(&columns), ["made-up-1", "made-up-2"]);
+    }
+
+    #[test]
+    fn normal_text_next_to_or_below_a_label_is_left_alone() {
+        for value in ["Required", "Change", "Never expires", "12", "2026-12-27", "••••••••", "<your-token-1>", "Two-factor", "Sign in", "https://example.com/v2"] {
+            let ocr = placed(&[("Password", 0.0, 0.0), (value, 300.0, 0.0), (value, 0.0, 35.0)]);
+            assert!(covered_words(&ocr).is_empty(), "{value}: {:?}", covered_words(&ocr));
+        }
+        // Too far below, or in another column.
+        let ocr = placed(&[("Password", 0.0, 0.0), ("build-42-ok", 0.0, 90.0), ("build-43-ok", 100.0, 35.0)]);
+        assert!(covered_words(&ocr).is_empty());
+        // A sentence that ends in a label, and a setting that only starts with one.
+        for label in ["Did you reset the password", "PASSWORD_MIN_LENGTH", "Password policy", "Cookie policy", "Public key"] {
+            let ocr = placed(&[(label, 0.0, 0.0), ("demo-value-42", 600.0, 0.0), ("demo-value-43", 0.0, 35.0)]);
+            assert!(covered_words(&ocr).is_empty(), "{label}: {:?}", covered_words(&ocr));
+        }
+    }
+
+    /// The characters of a line of fixed-width text that are covered, 8 px each.
+    fn covered_text(text: &str) -> String {
+        let hits = detect(&terminal(&[text]), Categories::default());
+        let mid = |i: usize| i as f32 * 8.0 + 4.0;
+        text.chars().enumerate().filter(|&(i, _)| hits.iter().any(|h| h.x <= mid(i) && mid(i) <= h.x + h.w)).map(|(_, c)| c).collect()
+    }
+
+    #[test]
+    fn the_password_in_a_link_is_covered_and_the_host_is_not() {
+        for (text, secret) in [
+            ("psql postgres://shop:madeup@db.local:5432/shop", "madeup"),
+            ("DATABASE_URL=mysql://root:p@ss@db.example.com/x", "p@ss"),
+            ("redis://:cache-demo@cache:6379", "cache-demo"),
+            ("git clone https://demo:made-up@example.com/a.git", "made-up"),
+            ("https://example.com/hook?id=4&token=madeup&x=1", "madeup"),
+            ("GET /v1/items?api_key=madeup HTTP/1.1", "madeup"),
+            ("https://example.com/maps?key=madeup", "madeup"),
+            ("curl -u admin:madeup https://example.com", "madeup"),
+            ("curl -s --user 'admin:madeup' https://example.com", "madeup"),
+            ("PS C:\\demo> curt. exe —u admin:madeup http://localhost", "madeup"),
+        ] {
+            let covered = covered_text(text);
+            // One character on each side can be under the box.
+            assert!(covered.contains(secret) && covered.chars().count() <= secret.chars().count() + 2, "{text}: {covered:?}");
+        }
+    }
+
+    #[test]
+    fn a_secret_in_a_link_is_covered_whatever_the_gaps_are() {
+        // 2 px between words, as Vision gives them for a space and for a link it splits.
+        let l = boxed(&[("curl", 0.0, 32.0), ("-u", 34.0, 50.0), ("admin:madeup", 52.0, 148.0), ("example.com", 150.0, 240.0)]);
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+        assert!(hits.len() == 1 && hits[0].x > 90.0 && hits[0].x < 101.0 && hits[0].x + hits[0].w <= 148.0, "{hits:?}");
+        // A box that runs over the words after it, as tesseract gives it. The password is at 128..224.
+        let l = boxed(&[("postgres://shop:made-up-pass@db.", 0.0, 380.0), ("local:", 256.0, 304.0), ("5432/shop", 304.0, 376.0)]);
+        let hits = detect(&OcrResult { lines: vec![l] }, Categories::default());
+        assert!(hits.len() == 1 && hits[0].x <= 128.0 && hits[0].x > 110.0 && hits[0].x + hits[0].w >= 224.0, "{hits:?}");
+        let l = boxed(&[("redis://:", 0.0, 72.0), ("cache-demo@cache:6379", 74.0, 242.0)]);
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+        assert!(hits.len() == 1 && hits[0].x <= 74.0 && hits[0].x + hits[0].w < 172.0, "{hits:?}");
+    }
+
+    #[test]
+    fn links_without_a_secret_are_left_alone() {
+        for text in [
+            "http://localhost:3000/@demo/shop",
+            "https://example.com:8080/a?page=2&sort=name",
+            "postgres://shop:${DB_PASS}@db/shop",
+            "postgres://shop:<password>@db/shop",
+            "docker run -u 1000:1000 -p 5432:5432 demo",
+            "https://example.com/?token=",
+        ] {
+            let covered = covered_text(text);
+            assert!(!covered.contains(['3', '8', 'D', 'p', '1', '2']), "{text}: {covered:?}");
+        }
+    }
+
+    #[test]
+    fn secrets_in_commands_and_sentences_are_covered() {
+        assert_only_covered(&["deploy", "--token", "madeup", "--region", "eu-west-1"], 2, 2);
+        assert_only_covered(&["login", "--password", "hello", "-v"], 2, 2);
+        assert_only_covered(&["the", "token", "is", "tok-demo-8841", "ok"], 3, 3);
+        assert_only_covered(&["+api_token:", "madeup"], 1, 1);
+        assert_only_covered(&["=password:", "madeup"], 1, 1);
+        assert_only_covered(&["#", "$password", "=", "'madeup';"], 3, 3);
+        assert_only_covered(&["const", "client_secret", "*just-made-this-up';"], 2, 2);
+        assert_only_covered(&["$env:DB_PASSWORD", "=", "\"madeup\""], 2, 2);
+        assert_only_covered(&["$env:API_TOKEN=", "madeup"], 1, 1);
+        for words in [
+            &["$env:PATH", "=", "\"madeup-1\""][..],
+            &["--password-stdin", "demo-1234"],
+            &["--token", "--verbose"],
+            &["the", "password", "is", "wrong"],
+            &["the", "password", "is", "case-sensitive"],
+            &["reset", "the", "password", "yesterday"],
+            &["password", "manager"],
+            &["token", "bucket-rate-limiter"],
+            &["PASSWORD", "_MIN_LENGTH=8"],
+        ] {
+            let (_, hits) = secret_hits(words);
+            assert!(hits.is_empty(), "{words:?}: {hits:?}");
+        }
+    }
+
+    #[test]
+    fn a_space_ends_a_setting_also_when_the_boxes_are_tall() {
+        // 8 px a character, but boxes of 20 px: a space is only 0.4 of the height.
+        let mut x = 0.0;
+        let words: Vec<Word> = ["DB_PASSWORD=", "made-up", "-p", "5432:5432", "postgres:16"]
+            .iter()
+            .map(|t| {
+                let w = Word { text: t.to_string(), x, y: 0.0, w: t.len() as f32 * 8.0, h: 20.0 };
+                x += w.w + if t.ends_with('=') { 0.0 } else { 8.0 };
+                w
+            })
+            .collect();
+        let hits = detect(&OcrResult { lines: vec![Line { text: String::new(), words: words.clone() }] }, Categories::default());
+        assert_eq!(words.iter().map(|w| word_covered(&hits, w)).collect::<Vec<_>>(), [false, true, false, false, false]);
+        // Boxes as Vision gives them: only 2 px between any two words. The next option still ends the value.
+        let l = boxed(&[
+            ("deploy", 218.0, 275.0), ("--token", 277.0, 341.0), ("made-up-7", 344.0, 487.0),
+            ("--region", 489.0, 560.0), ("eu-west-1", 562.0, 649.0),
+        ]);
+        let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+        assert_eq!(l.words.iter().map(|w| word_covered(&hits, w)).collect::<Vec<_>>(), [false, false, true, false, false]);
     }
 
     /// Every word from `first` to `last` is covered, and none of the others.
