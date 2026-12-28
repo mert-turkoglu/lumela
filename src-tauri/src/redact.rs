@@ -488,24 +488,68 @@ fn wrapped_rest(lines: &[Line], i: usize, max_gap: f32) -> Option<usize> {
     (end + 1 == lb.len()).then_some(end)
 }
 
-/// An email address OCR split into touching pieces ("ops@examp", "le.", "org"): the index of
-/// the last piece, when `words[k]` has the `@` and joining it with the next one or two pieces,
-/// each right against the one before, makes a whole address.
-fn email_pieces(words: &[Word], k: usize, used: &[bool]) -> Option<usize> {
+/// The widest gap OCR leaves inside an address it split, in line heights. Tesseract gives up to 0.41 next to a dot
+/// in a fixed-width font. A space can be as narrow, so the pieces also have to make sense together.
+const ADDRESS_GAP: f32 = 0.5;
+
+/// The words of the email address that has its `@` in word `k`. OCR can split one at any dot and next to a thin
+/// letter ("j", "ane.", "doe@examp", "le.", "com").
+fn email_run(words: &[Word], k: usize, used: &[bool]) -> Option<RangeInclusive<usize>> {
     static WHOLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("^(?:{})$", EMAIL.as_str())).unwrap());
-    if !words[k].text.contains('@') || WHOLE.is_match(token(&words[k].text)) {
+    if !words[k].text.contains('@') {
         return None;
     }
-    let mut joined = words[k].text.clone();
-    for j in k + 1..words.len().min(k + 3) {
-        let (prev, next) = (&words[j - 1], &words[j]);
-        // Measured against the first piece too: a piece can be as small as its full stop.
-        if used[j] || next.x - (prev.x + prev.w) > 0.35 * words[k].h.max(prev.h).max(next.h) {
+    let mut end = EMAIL.is_match(&words[k].text).then_some(k);
+    if !WHOLE.is_match(token(&words[k].text)) {
+        let mut joined = words[k].text.clone();
+        for j in k + 1..words.len().min(k + 6) {
+            // Measured against the first piece too: a piece can be as small as its full stop.
+            let h = words[k].h.max(words[j - 1].h).max(words[j].h);
+            if used[j] || words[j].x - (words[j - 1].x + words[j - 1].w) > ADDRESS_GAP * h {
+                break;
+            }
+            joined.push_str(&words[j].text);
+            let t = token(&joined).trim_end_matches('.');
+            if WHOLE.is_match(t.rsplit(['=', ':']).next().unwrap_or(t)) {
+                end = Some(j);
+                break;
+            }
+        }
+    }
+    let end = end?;
+    let local = |c: char| c.is_ascii_alphanumeric() || "._%+-".contains(c);
+    let joint = ['.', '_', '-', '+'];
+    let mut start = k;
+    // The part before the "@": a piece that ends in a dot or the like, or one whose box runs into the next piece.
+    // Another word before the address does neither.
+    while start > 0 && start + 5 > k && !used[start - 1] && words[start].text.starts_with(local) {
+        let (a, b) = (&words[start - 1], &words[start]);
+        let gap = b.x - (a.x + a.w);
+        let split = (a.text.ends_with(joint) || b.text.starts_with(joint)) && gap <= ADDRESS_GAP * a.h.max(b.h);
+        if !a.text.ends_with(local) || !(split || gap < 0.0) {
+            break;
+        }
+        start -= 1;
+    }
+    Some(start..=end)
+}
+
+/// An IPv4 address that OCR split at its dots ("10.", "24.8.130"), from word `k` on: its last word.
+fn split_ip(words: &[Word], k: usize, used: &[bool]) -> Option<usize> {
+    let mut joined = token(&words[k].text).to_string();
+    let number = |t: &str| t.starts_with(|c: char| c.is_ascii_digit() || c == '.') && t.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ':' | ','));
+    // "1." on its own is the number of a list item ("1. 2.14.3 released").
+    if !number(&joined) || is_ip(&joined) || words[k].text.len() == 2 {
+        return None;
+    }
+    for j in k + 1..words.len().min(k + 7) {
+        let (a, b) = (&words[j - 1], &words[j]);
+        let split = joined.ends_with('.') || b.text.starts_with('.');
+        if used[j] || !split || !number(&b.text) || b.x - (a.x + a.w) > ADDRESS_GAP * words[k].h.max(a.h).max(b.h) {
             return None;
         }
-        joined.push_str(&next.text);
-        let t = token(&joined).trim_end_matches('.');
-        if WHOLE.is_match(t.rsplit(['=', ':']).next().unwrap_or(t)) {
+        joined.push_str(&b.text);
+        if is_ip(&joined) {
             return Some(j);
         }
     }
@@ -1353,17 +1397,15 @@ pub fn detect(ocr: &OcrResult, cats: Categories) -> Vec<Hit> {
             if used[k] {
                 continue;
             }
-            let email_end = if cats.emails { email_pieces(&line.words, k, used) } else { None };
-            if let Some(end) = email_end
-                && end > k
-            {
-                used[k..=end].fill(true);
-                hits.push(hit(Category::Email, &line.words[k..=end].iter().collect::<Vec<_>>()));
+            if cats.emails && let Some(run) = email_run(&line.words, k, used) {
+                cover(&mut hits, used, &line.words, Category::Email, [run]);
                 continue;
             }
-            let category = if cats.emails && EMAIL.is_match(&w.text) {
-                Some(Category::Email)
-            } else if cats.ip_addresses && is_ip(token(&w.text)) {
+            if cats.ip_addresses && let Some(end) = split_ip(&line.words, k, used) {
+                cover(&mut hits, used, &line.words, Category::IpAddress, std::iter::once(k..=end));
+                continue;
+            }
+            let category = if cats.ip_addresses && is_ip(token(&w.text)) {
                 Some(Category::IpAddress)
             } else if cats.api_keys && is_api_key(&w.text) {
                 Some(Category::ApiKey)
@@ -2487,6 +2529,51 @@ mod tests {
         // Identifiers with a long but ordinary tail are not keys.
         for w in ["user_profile_settings", "react-dom_development", "build-2026_11_30T10", "v1_ABCDEFGHIJKLMNOP"] {
             assert!(cats_found(&[w]).is_empty(), "{w}");
+        }
+    }
+
+    #[test]
+    fn an_email_split_before_its_at_sign_is_covered_whole() {
+        // Boxes as tesseract gives them at 100% and 200%: the first one runs over the rest of the line.
+        let after = |l: &Line| {
+            let hits = detect(&OcrResult { lines: vec![l.clone()] }, Categories::default());
+            l.words.iter().map(|w| word_covered(&hits, w)).collect::<Vec<_>>()
+        };
+        let mut l = boxed(&[("ALERT_EMAIL=j", 104.0, 873.0), ("ane.", 425.0, 510.0), ("doe@examp", 527.0, 718.0), ("Le.", 736.0, 795.0), ("com", 810.0, 873.0), ("later", 900.0, 1000.0)]);
+        l.words.iter_mut().for_each(|w| w.h = 44.0);
+        assert_eq!(after(&l), [true, true, true, true, true, false]);
+        let mut l = boxed(&[("to", 0.0, 24.0), ("jane.", 36.0, 96.0), ("doe@example.com", 101.0, 280.0)]);
+        l.words.iter_mut().for_each(|w| w.h = 22.0);
+        assert_eq!(after(&l), [false, true, true]);
+        // A word before the address is not part of it, however narrow the space is.
+        for word in ["mail", "From:", "Email", "(cc)"] {
+            let l = boxed(&[(word, 0.0, 40.0), ("jane.doe@example.com", 42.0, 240.0)]);
+            assert_eq!(after(&l), [false, true], "{word}");
+        }
+        // Nor is what comes after it.
+        let l = boxed(&[("jane.doe@example.com", 0.0, 200.0), ("info.net", 206.0, 280.0)]);
+        assert_eq!(after(&l), [true, false]);
+    }
+
+    #[test]
+    fn an_ip_address_split_at_its_dots_is_covered() {
+        let after = |items: &[(&str, f32, f32)]| {
+            let mut l = boxed(items);
+            l.words.iter_mut().for_each(|w| w.h = 40.0);
+            detect(&OcrResult { lines: vec![l.clone()] }, Categories::default()).iter().map(|h| (h.category, h.x, h.x + h.w)).collect::<Vec<_>>()
+        };
+        assert_eq!(after(&[("DB_HOST=10.", 0.0, 264.0), ("24.8.130", 280.0, 470.0)]), [(Category::IpAddress, 0.0, 470.0)]);
+        assert_eq!(after(&[("ping", 0.0, 90.0), ("192.", 114.0, 200.0), ("168.", 216.0, 300.0), ("10.24", 312.0, 420.0), ("64", 450.0, 490.0)]), [(Category::IpAddress, 114.0, 420.0)]);
+        // Versions, lists, prices and numbers with a real space are not addresses.
+        for items in [
+            &[("1.", 0.0, 40.0), ("2.14.3", 56.0, 180.0), ("released", 200.0, 380.0)][..],
+            &[("v2.", 0.0, 60.0), ("14.3.1", 70.0, 180.0)],
+            &[("999.", 0.0, 80.0), ("24.8.130", 90.0, 280.0)],
+            &[("10.", 0.0, 60.0), ("24.8.130", 100.0, 280.0)],
+            &[("10", 0.0, 50.0), ("24.8.130", 60.0, 280.0)],
+        ] {
+            let hits = after(items);
+            assert!(hits.is_empty(), "{items:?}: {hits:?}");
         }
     }
 
