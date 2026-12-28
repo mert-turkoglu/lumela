@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Screenshots im CleanShot-Stil für Windows, macOS und Linux.</b><br>
-  Aufnehmen, automatisch verschönern, beschriften und teilen. E-Mail-Adressen, Kartennummern, IP-Adressen und API-Schlüssel werden automatisch unkenntlich gemacht.<br>
+  Aufnehmen, automatisch verschönern, beschriften und teilen. Findet Passwörter, Tokens, E-Mail-Adressen, Kartennummern und IP-Adressen und deckt sie vor dem Teilen ab.<br>
   Kostenlos und Open Source.
 </p>
 
@@ -20,7 +20,7 @@
 
 ## Warum Lumela?
 
-Ein roher Screenshot sieht selten gut genug zum Teilen aus. Lumela macht daraus in einem Schritt ein sauberes Bild: ein passender Hintergrund, ausgewogener Rand, abgerundete Ecken und ein weicher Schatten. Pfeile und Text erklären, worum es geht, und sensible Daten sind unkenntlich, bevor sie jemand sieht.
+Ein roher Screenshot sieht selten gut genug zum Teilen aus. Lumela macht daraus in einem Schritt ein sauberes Bild: ein passender Hintergrund, ausgewogener Rand, abgerundete Ecken und ein weicher Schatten. Pfeile und Text erklären, worum es geht, und sensible Daten sind abgedeckt, bevor sie jemand sieht.
 
 - **Alles ist kostenlos.** Kein Konto, kein Abo, kein Wasserzeichen.
 - **Privatsphäre zuerst.** Aufnahme, Texterkennung und Schwärzung laufen auf deinem Gerät. Nichts wird hochgeladen.
@@ -63,7 +63,7 @@ Lumela sucht im Hintergrund nach neuen Versionen und bietet ein Update mit einem
 | **Verschönern** | Automatischer Hintergrund aus den Randfarben des Screenshots, automatischer Ausgleich, Verläufe, Volltonfarben, eigenes Bild oder Desktop-Hintergrund, dazu Rand, Innenabstand, Eckenradius und Schatten. |
 | **Formate** | Frei, 1:1, 4:3, 3:2, 16:9, 9:16 sowie Vorlagen für X/Twitter, Instagram, LinkedIn, Facebook und YouTube. |
 | **Beschriften** | Pfeile (gerade, gebogen, doppelt, Linie), Text, Rechtecke, Ellipsen, Hervorhebungen und ein Freihandstift oder Textmarker. Verschieben, Größe ändern, Ebenenreihenfolge, Rückgängig/Wiederholen. |
-| **Schwärzen** | Verpixeln, Weichzeichnen oder deckende Kästen. **Automatisch schwärzen** findet E-Mail-Adressen, Kreditkartennummern, IBANs, türkische Ausweisnummern (T.C. Kimlik No), IP-Adressen und API-Schlüssel mit einem Klick, auf Wunsch auch Telefonnummern. |
+| **Schwärzen** | Standardmäßig deckende Kästen, auf Wunsch Verpixeln oder Weichzeichnen, was sich manchmal zurücklesen lässt. **Automatisch schwärzen** findet E-Mail-Adressen, Kreditkartennummern, IBANs, türkische Ausweisnummern (T.C. Kimlik No), IP-Adressen, API-Schlüssel, Tokens, private Schlüssel und Passwörter mit einem Klick, auf Wunsch auch Telefonnummern. |
 | **Anheften** | Ein Ergebnis als Referenz über anderen Fenstern halten: verschieben, mit dem Mausrad skalieren, transparent machen, mehrere öffnen. Unter Linux entscheidet der Fenstermanager über „immer im Vordergrund“: unter X11 funktioniert es, unter manchen Wayland-Compositors nicht. |
 | **Text kopieren** | Texterkennung auf dem Gerät: Wörter im Bild markieren und kopieren. |
 | **Export** | Kopieren, speichern, als PNG/JPEG/WebP speichern oder direkt in eine andere App ziehen. Verlustfreie PNG-Komprimierung, einstellbare JPEG/WebP-Qualität. Optionales Wasserzeichen. |

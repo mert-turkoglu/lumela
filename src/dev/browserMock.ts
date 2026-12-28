@@ -3,9 +3,14 @@
 // production builds (guarded by import.meta.env.DEV in main.tsx).
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
-const W = 1280, H = 800;
+/** Another screenshot to show, with what the real OCR and auto redact gave for it (scripts/docs-scene.mjs). */
+interface Scene { width: number; height: number; rgba: string; ocr: unknown; hits: unknown[] }
+const scene = (window as unknown as { __scene?: Scene }).__scene;
+
+const W = scene?.width ?? 1280, H = scene?.height ?? 800;
 
 function fakeScreenshot(): Uint8ClampedArray {
+  if (scene) return Uint8ClampedArray.from(atob(scene.rgba), (ch) => ch.charCodeAt(0));
   const c = document.createElement("canvas");
   c.width = W; c.height = H;
   const g = c.getContext("2d")!;
@@ -98,9 +103,10 @@ export function installBrowserMock() {
       case "current_pixels": return pixels.buffer.slice(0);
       case "default_save_dir": return "C:\\Users\\dev\\Pictures\\Lumela";
       case "get_shortcuts": return { area: "ctrl+shift+Digit2", window: "ctrl+shift+Digit3", fullscreen: "ctrl+shift+Digit1" };
-      case "ocr_current": return fakeOcr();
+      case "ocr_current": return scene?.ocr ?? fakeOcr();
       case "ocr_languages": return [{ tag: "en-US", name: "English (United States)" }];
       case "detect_sensitive": {
+        if (scene) return scene.hits;
         const ocr = fakeOcr();
         const hits = ocr.lines.slice(0, 4).map((l, i) => {
           const w = l.words[l.words.length - 1];

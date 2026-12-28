@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Windows, macOS ve Linux için CleanShot tarzı ekran görüntüleri.</b><br>
-  Yakala, otomatik güzelleştir, not ekle ve paylaş. E-postalar, kart numaraları, IP adresleri ve API anahtarları otomatik bulanıklaştırılır.<br>
+  Yakala, otomatik güzelleştir, not ekle ve paylaş. Parolaları, token'ları, e-postaları, kart numaralarını ve IP adreslerini bulur, paylaşmadan önce kapatır.<br>
   Ücretsiz ve açık kaynak.
 </p>
 
@@ -20,7 +20,7 @@
 
 ## Neden Lumela?
 
-Ham bir ekran görüntüsü paylaşmak için çoğu zaman yeterince iyi görünmez. Lumela onu tek adımda özenli bir görsele dönüştürür: uyumlu bir arka plan, dengeli kenar boşluğu, yuvarlatılmış köşeler ve yumuşak bir gölge. Oklar ve metinler anlatmak istediğinizi gösterir, hassas veriler ise kimse görmeden bulanıklaştırılır.
+Ham bir ekran görüntüsü paylaşmak için çoğu zaman yeterince iyi görünmez. Lumela onu tek adımda özenli bir görsele dönüştürür: uyumlu bir arka plan, dengeli kenar boşluğu, yuvarlatılmış köşeler ve yumuşak bir gölge. Oklar ve metinler anlatmak istediğinizi gösterir, hassas veriler ise kimse görmeden kapatılır.
 
 - **Her şey ücretsiz.** Hesap yok, abonelik yok, filigran yok.
 - **Gizlilik odaklı.** Yakalama, metin tanıma ve gizleme cihazınızda çalışır. Hiçbir şey yüklenmez.
@@ -63,7 +63,7 @@ Lumela yeni sürümleri arka planda kontrol eder ve tek tıkla güncelleme sunar
 | **Güzelleştirme** | Ekran görüntüsünün kenar renklerinden otomatik arka plan, otomatik denge, gradyanlar, düz renkler, kendi görseliniz veya masaüstü duvar kâğıdı; kenar boşluğu, iç boşluk, köşe yuvarlama ve gölge. İstersen hiç arka plan kullanmadan, ekran görüntüsünü yakalandığı gibi paylaşabilirsin. |
 | **Boyutlar** | Serbest, 1:1, 4:3, 3:2, 16:9, 9:16 ve X/Twitter, Instagram, LinkedIn, Facebook, YouTube hazır ayarları. |
 | **Not ekleme** | Oklar (düz, eğri, çift yönlü, çizgi), metin, dikdörtgen, elips, vurgulama, numaralı adımlar ve serbest kalem ya da fosforlu kalem. Kırpma, yakınlaştırma, taşıma, boyutlandırma, katman sırası ve geri al/yinele. |
-| **Gizleme** | Pikselleştirme, bulanıklaştırma veya düz kutular. **Otomatik gizleme** e-postaları, kredi kartı numaralarını, IBAN'ları, T.C. kimlik numaralarını, IP adreslerini, API anahtarlarını, özel anahtarları ve parolaları tek tıkla bulur; açarsanız telefon numaralarını da. |
+| **Gizleme** | Varsayılan olarak düz kutular; isterseniz pikselleştirme veya bulanıklaştırma, ama bunlar bazen geri okunabilir. **Otomatik gizleme** e-postaları, kredi kartı numaralarını, IBAN'ları, T.C. kimlik numaralarını, IP adreslerini, API anahtarlarını, token'ları, özel anahtarları ve parolaları tek tıkla bulur; açarsanız telefon numaralarını da. |
 | **Sabitleme** | Bir sonucu referans olarak diğer pencerelerin üstünde tutun: taşıyın, kaydırma tekerleğiyle boyutlandırın, saydamlaştırın, birden fazlasını açın. Linux'ta üstte kalmak pencere yöneticisine bağlıdır: X11'de çalışır, bazı Wayland ortamlarında çalışmayabilir. |
 | **Metin kopyalama** | Cihaz üzerinde metin tanıma: görüntüdeki kelimeleri seçip kopyalayın. |
 | **Dışa aktarma** | Kopyala, kaydet, PNG/JPEG/WebP olarak farklı kaydet veya doğrudan başka bir uygulamaya sürükle. Kayıpsız PNG sıkıştırma, ayarlanabilir JPEG/WebP kalitesi. İsteğe bağlı filigran. |

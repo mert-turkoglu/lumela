@@ -5,9 +5,9 @@
 <h1 align="center">Lumela</h1>
 
 <p align="center">
-  <b>CleanShot-style screenshots for Windows, macOS and Linux.</b><br>
-  Capture, auto-beautify, annotate and share. Emails, card numbers, IPs, API keys and passwords are covered automatically.<br>
-  Free and open source.
+  <b>A screenshot tool that finds passwords, tokens, emails and IPs, and covers them before you share.</b><br>
+  It also adds a background, arrows and text, and copies text out of a screenshot.<br>
+  Windows, macOS and Linux. Free and open source, and nothing is uploaded.
 </p>
 
 <p align="center">
@@ -25,6 +25,7 @@
 
 <p align="center">
   <a href="#download">Download</a> ·
+  <a href="#what-auto-redact-finds">Auto redact</a> ·
   <a href="#features">Features</a> ·
   <a href="#keyboard-shortcuts">Shortcuts</a> ·
   <a href="#build-from-source">Build</a> ·
@@ -32,19 +33,35 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Lumela beautifying a screenshot, redacting an email, card number, IP address and API key in one click, adding an arrow and text, then copying the result" width="900">
+  <img src="docs/demo.gif" alt="A terminal screenshot in Lumela: one click on Auto redact finds an IP address, two passwords, an API key, an email and a bearer token, covers them with solid boxes, then a background is added and the result is copied" width="900">
 </p>
 
 ## Why Lumela?
 
-A raw screenshot rarely looks good enough to share. Lumela turns it into a polished image in one step: a matching background, balanced padding, rounded corners and a soft shadow. Arrows and text explain it, and sensitive data is covered before anyone sees it.
+I send a lot of screenshots to vendors and other teams at work, and there is always something in them: an internal IP, a token in a log, a customer's email. Lumela finds those for you, so you don't have to cover them one by one.
 
+- **Nothing is uploaded.** Capture, text recognition and redaction run on your device.
+- **You check before it covers.** It shows what it found. Skip an area or add one, then cover them all.
+- **Ready to share.** A matching background, padding, rounded corners and a shadow, plus arrows and text.
 - **Everything is free.** No accounts, no subscriptions, no watermark.
-- **Private by design.** Capture, text recognition and redaction run on your device. Nothing is uploaded.
 - **Fast.** Native capture and a small installer (about 4 MB on Windows, 12 MB on macOS).
 - **Same app everywhere.** Windows, macOS and Linux get the same editor, shortcuts and features.
 
 If Lumela saves you some manual redacting, a ⭐ on GitHub helps other people find it.
+
+## What auto redact finds
+
+| | Examples |
+|---|---|
+| **Passwords** | `DB_PASSWORD=...`, `password: ...`, `şifre: ...`, `postgres://user:password@host`, `curl -u user:password` |
+| **Keys and tokens** | `sk-...`, `ghp_...`, JWTs, private keys, `Authorization: Bearer ...`, `Cookie: ...`, `--token ...` |
+| **Personal data** | Emails, credit card numbers, IBANs, Turkish ID numbers, and phone numbers if you turn that on |
+| **Network** | IPv4 and IPv6 addresses |
+| **Your own words** | A list of names to always cover, such as a company, host or project |
+
+It reads `.env` files, terminals, tables and forms, also when a secret wraps onto the next line.
+
+It can still miss something. A password with nothing next to it that says it is one looks like any other word, and sometimes the text recognition skips a line. So look at the picture before you send it. If it misses something, [open an issue](https://github.com/mert-turkoglu/lumela/issues/new/choose), but please don't attach a real secret.
 
 ## Download
 
@@ -84,7 +101,7 @@ Lumela checks for new versions in the background and offers a one-click update: 
 | **Beautify** | Automatic background from the screenshot's edge colour, auto-balance, gradients, solid colours, your own image or desktop wallpaper, padding, inset, corner radius and shadow. Or no background at all, to share the screenshot as captured. |
 | **Sizes** | Free, 1:1, 4:3, 3:2, 16:9, 9:16 and presets for X/Twitter, Instagram, LinkedIn, Facebook and YouTube. |
 | **Annotate** | Arrows (straight, curved, double, line), text, rectangles, ellipses, highlights, numbered steps and a freehand pen or highlighter. Crop, zoom in, move, resize, layer order and undo/redo. |
-| **Redact** | Solid boxes by default, or pixelate and blur, which can sometimes be read back. **Auto redact** finds emails, credit card numbers, IBANs, Turkish ID numbers (T.C. Kimlik No), IP addresses, API keys, private keys and passwords in one click, and phone numbers if you turn that on. |
+| **Redact** | Solid boxes by default, or pixelate and blur, which can sometimes be read back. **Auto redact** finds [passwords, keys, emails and more](#what-auto-redact-finds) in one click. |
 | **Pin** | Keep a result on top of other windows as a reference: move it, resize it with the scroll wheel, fade it, open several. On Linux, staying on top is up to the window manager: it works on X11 and may not on some Wayland compositors. |
 | **Copy text** | On-device text recognition: select words on the image and copy them. |
 | **Export** | Copy, save, save as PNG/JPEG/WebP, or drag straight into another app. Lossless PNG compression, adjustable JPEG/WebP quality. Optional watermark. |
@@ -93,7 +110,7 @@ Lumela checks for new versions in the background and offers a one-click update: 
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/result.png" alt="Exported screenshot with a gradient background, shadow and annotations"></td>
+    <td width="50%"><img src="docs/screenshots/result.png" alt="Exported terminal screenshot with six covered secrets, a gradient background, an arrow and a note"></td>
     <td width="50%"><img src="docs/screenshots/text-select.png" alt="Selecting recognised text on a screenshot"></td>
   </tr>
   <tr>
@@ -101,11 +118,11 @@ Lumela checks for new versions in the background and offers a one-click update: 
     <td align="center"><sub>Select and copy text from any screenshot</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/editor-light.png" alt="Lumela editor in the light theme with a 16:9 layout"></td>
+    <td width="50%"><img src="docs/screenshots/editor-light.png" alt="Lumela editor in the light theme showing the six areas auto redact found, before covering them"></td>
     <td width="50%"><img src="docs/screenshots/settings.png" alt="Lumela settings window"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Light theme, 16:9 for social media</sub></td>
+    <td align="center"><sub>Check what was found before covering it</sub></td>
     <td align="center"><sub>Settings</sub></td>
   </tr>
 </table>

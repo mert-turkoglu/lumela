@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Capturas de pantalla al estilo CleanShot para Windows, macOS y Linux.</b><br>
-  Captura, embellece automáticamente, anota y comparte. Los correos, números de tarjeta, direcciones IP y claves de API se difuminan automáticamente.<br>
+  Captura, embellece automáticamente, anota y comparte. Encuentra contraseñas, tokens, correos, números de tarjeta y direcciones IP, y los tapa antes de que compartas.<br>
   Gratis y de código abierto.
 </p>
 
@@ -20,7 +20,7 @@
 
 ## ¿Por qué Lumela?
 
-Una captura sin editar rara vez se ve lo bastante bien para compartirla. Lumela la convierte en una imagen cuidada en un solo paso: un fondo a juego, márgenes equilibrados, esquinas redondeadas y una sombra suave. Las flechas y el texto la explican, y los datos sensibles se difuminan antes de que nadie los vea.
+Una captura sin editar rara vez se ve lo bastante bien para compartirla. Lumela la convierte en una imagen cuidada en un solo paso: un fondo a juego, márgenes equilibrados, esquinas redondeadas y una sombra suave. Las flechas y el texto la explican, y los datos sensibles se tapan antes de que nadie los vea.
 
 - **Todo es gratis.** Sin cuentas, sin suscripciones, sin marcas de agua.
 - **Privacidad ante todo.** La captura, el reconocimiento de texto y el ocultado se hacen en tu dispositivo. No se sube nada.
@@ -63,7 +63,7 @@ Lumela busca nuevas versiones en segundo plano y ofrece actualizar con un clic: 
 | **Embellecer** | Fondo automático a partir de los colores del borde, equilibrio automático, degradados, colores sólidos, tu propia imagen o el fondo de escritorio, y margen, relleno, radio de esquinas y sombra. |
 | **Tamaños** | Libre, 1:1, 4:3, 3:2, 16:9, 9:16 y ajustes para X/Twitter, Instagram, LinkedIn, Facebook y YouTube. |
 | **Anotar** | Flechas (rectas, curvas, dobles, línea), texto, rectángulos, elipses, resaltados y un lápiz o rotulador a mano alzada. Mover, redimensionar, orden de capas y deshacer/rehacer. |
-| **Ocultar** | Pixelar, difuminar o cuadros sólidos. **Ocultado automático** encuentra correos, números de tarjeta de crédito, IBAN, números de identidad turcos (T.C. Kimlik No), direcciones IP y claves de API con un clic, y números de teléfono si lo activas. |
+| **Ocultar** | Cuadros sólidos por defecto; también pixelar o difuminar, aunque a veces se pueden volver a leer. **Ocultado automático** encuentra correos, números de tarjeta de crédito, IBAN, números de identidad turcos (T.C. Kimlik No), direcciones IP, claves de API, tokens, claves privadas y contraseñas con un clic, y números de teléfono si lo activas. |
 | **Fijar** | Mantén un resultado encima de las demás ventanas como referencia: muévelo, cambia su tamaño con la rueda, hazlo translúcido, abre varios. En Linux, quedar encima depende del gestor de ventanas: funciona en X11 y puede no funcionar en algunos compositores Wayland. |
 | **Copiar texto** | Reconocimiento de texto en el dispositivo: selecciona palabras en la imagen y cópialas. |
 | **Exportar** | Copiar, guardar, guardar como PNG/JPEG/WebP o arrastrar directamente a otra app. Compresión PNG sin pérdida, calidad JPEG/WebP ajustable. Marca de agua opcional. |
