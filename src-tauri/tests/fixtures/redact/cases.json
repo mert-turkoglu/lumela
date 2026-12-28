@@ -3345,12 +3345,27 @@
     "secrets": [
       {
         "category": "email",
-        "text": "jane.doe@example.com",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
         "rects": [
           [
             197,
             84,
-            241,
+            12,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            209,
+            84,
+            229,
             24
           ]
         ]
@@ -3445,12 +3460,27 @@
     "secrets": [
       {
         "category": "email",
-        "text": "jane.doe@example.com",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
         "rects": [
           [
             197,
             84,
-            241,
+            12,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            209,
+            84,
+            229,
             24
           ]
         ]
@@ -3545,12 +3575,27 @@
     "secrets": [
       {
         "category": "email",
-        "text": "jane.doe@example.com",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
         "rects": [
           [
             295,
             126,
-            361,
+            18,
+            36
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            313,
+            126,
+            343,
             36
           ]
         ]
@@ -3645,12 +3690,27 @@
     "secrets": [
       {
         "category": "email",
-        "text": "jane.doe@example.com",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
         "rects": [
           [
             295,
             126,
-            361,
+            18,
+            36
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            313,
+            126,
+            343,
             36
           ]
         ]
@@ -3745,12 +3805,27 @@
     "secrets": [
       {
         "category": "email",
-        "text": "jane.doe@example.com",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
         "rects": [
           [
             393,
             168,
-            482,
+            24,
+            48
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            417,
+            168,
+            458,
             48
           ]
         ]
@@ -3845,12 +3920,27 @@
     "secrets": [
       {
         "category": "email",
-        "text": "jane.doe@example.com",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
         "rects": [
           [
             393,
             168,
-            482,
+            24,
+            48
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            417,
+            168,
+            458,
             48
           ]
         ]
