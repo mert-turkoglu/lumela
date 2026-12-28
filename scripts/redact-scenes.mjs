@@ -85,6 +85,20 @@ export const scenes = ({ S, D }) => {
         D("Everything up-to-date"),
       ]), { bg: "#012456", bar: "#e9ebee", fg: "#eeedf0", width: 760 }).replace("text-align:center", "text-align:center;color:#1f2328"),
     },
+    // Tesseract splits emails and addresses at the dots of this font family, more so on dense displays.
+    ...[1, 1.5, 2].flatMap((scale) => [["dark", { bg: "#1e1e2e", fg: "#cdd6f4", bar: "#313244" }], ["light", LIGHT]].map(([theme, colors]) => ({
+      file: `scene-contacts-${theme}-${scale * 100}.png`,
+      about: `Emails and IP addresses in a ${theme} terminal at ${scale * 100}%`,
+      scale,
+      html: win("contacts", `<pre style="font:20px/1.8 Menlo,'DejaVu Sans Mono',Consolas,monospace;margin:0;padding:18px 24px">` + [
+        `ALERT_EMAIL=${S("email", "j", { windows: "drops the first letter" })}${S("email", "ane.doe@example.com")}`,
+        `DB_HOST=${S("ip-address", "10.24.8.130", theme === "dark" && scale === 1 && { windows: "does not read the line" })}`,
+        `From: ${S("email", "j.smith@mail.example.org")} ${D("Mon 10:42")}`,
+        `ping ${S("ip-address", "192.168.10.24")} ${D("64 bytes")}`,
+        `${D("Version 2.14.3. See example.com")}`,
+        `${D("Send it to jane. Thanks")}`,
+      ].join("\n") + `</pre>`, { ...colors, width: 640 }),
+    }))),
     {
       file: "scene-logs.png",
       about: "Container logs with a coloured service name before each line",

@@ -3340,6 +3340,699 @@
     ]
   },
   {
+    "file": "scene-contacts-dark-100.png",
+    "about": "Emails and IP addresses in a dark terminal at 100%",
+    "secrets": [
+      {
+        "category": "email",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
+        "rects": [
+          [
+            197,
+            84,
+            12,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            209,
+            84,
+            229,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "10.24.8.130",
+        "known_misses": {
+          "windows": "does not read the line"
+        },
+        "rects": [
+          [
+            148,
+            120,
+            132,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "j.smith@mail.example.org",
+        "rects": [
+          [
+            124,
+            156,
+            289,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "192.168.10.24",
+        "rects": [
+          [
+            112,
+            192,
+            157,
+            24
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "Mon 10:42",
+        "rects": [
+          [
+            425,
+            156,
+            108,
+            24
+          ]
+        ]
+      },
+      {
+        "text": "64 bytes",
+        "rects": [
+          [
+            281,
+            192,
+            96,
+            24
+          ]
+        ]
+      },
+      {
+        "text": "Version 2.14.3. See example.com",
+        "rects": [
+          [
+            52,
+            228,
+            373,
+            24
+          ]
+        ]
+      },
+      {
+        "text": "Send it to jane. Thanks",
+        "rects": [
+          [
+            52,
+            264,
+            277,
+            24
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-contacts-light-100.png",
+    "about": "Emails and IP addresses in a light terminal at 100%",
+    "secrets": [
+      {
+        "category": "email",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
+        "rects": [
+          [
+            197,
+            84,
+            12,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            209,
+            84,
+            229,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "10.24.8.130",
+        "rects": [
+          [
+            148,
+            120,
+            132,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "j.smith@mail.example.org",
+        "rects": [
+          [
+            124,
+            156,
+            289,
+            24
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "192.168.10.24",
+        "rects": [
+          [
+            112,
+            192,
+            157,
+            24
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "Mon 10:42",
+        "rects": [
+          [
+            425,
+            156,
+            108,
+            24
+          ]
+        ]
+      },
+      {
+        "text": "64 bytes",
+        "rects": [
+          [
+            281,
+            192,
+            96,
+            24
+          ]
+        ]
+      },
+      {
+        "text": "Version 2.14.3. See example.com",
+        "rects": [
+          [
+            52,
+            228,
+            373,
+            24
+          ]
+        ]
+      },
+      {
+        "text": "Send it to jane. Thanks",
+        "rects": [
+          [
+            52,
+            264,
+            277,
+            24
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-contacts-dark-150.png",
+    "about": "Emails and IP addresses in a dark terminal at 150%",
+    "secrets": [
+      {
+        "category": "email",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
+        "rects": [
+          [
+            295,
+            126,
+            18,
+            36
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            313,
+            126,
+            343,
+            36
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "10.24.8.130",
+        "rects": [
+          [
+            222,
+            180,
+            199,
+            36
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "j.smith@mail.example.org",
+        "rects": [
+          [
+            186,
+            234,
+            433,
+            36
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "192.168.10.24",
+        "rects": [
+          [
+            168,
+            288,
+            235,
+            36
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "Mon 10:42",
+        "rects": [
+          [
+            638,
+            234,
+            163,
+            36
+          ]
+        ]
+      },
+      {
+        "text": "64 bytes",
+        "rects": [
+          [
+            421,
+            288,
+            144,
+            36
+          ]
+        ]
+      },
+      {
+        "text": "Version 2.14.3. See example.com",
+        "rects": [
+          [
+            78,
+            342,
+            560,
+            36
+          ]
+        ]
+      },
+      {
+        "text": "Send it to jane. Thanks",
+        "rects": [
+          [
+            78,
+            396,
+            415,
+            36
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-contacts-light-150.png",
+    "about": "Emails and IP addresses in a light terminal at 150%",
+    "secrets": [
+      {
+        "category": "email",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
+        "rects": [
+          [
+            295,
+            126,
+            18,
+            36
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            313,
+            126,
+            343,
+            36
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "10.24.8.130",
+        "rects": [
+          [
+            222,
+            180,
+            199,
+            36
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "j.smith@mail.example.org",
+        "rects": [
+          [
+            186,
+            234,
+            433,
+            36
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "192.168.10.24",
+        "rects": [
+          [
+            168,
+            288,
+            235,
+            36
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "Mon 10:42",
+        "rects": [
+          [
+            638,
+            234,
+            163,
+            36
+          ]
+        ]
+      },
+      {
+        "text": "64 bytes",
+        "rects": [
+          [
+            421,
+            288,
+            144,
+            36
+          ]
+        ]
+      },
+      {
+        "text": "Version 2.14.3. See example.com",
+        "rects": [
+          [
+            78,
+            342,
+            560,
+            36
+          ]
+        ]
+      },
+      {
+        "text": "Send it to jane. Thanks",
+        "rects": [
+          [
+            78,
+            396,
+            415,
+            36
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-contacts-dark-200.png",
+    "about": "Emails and IP addresses in a dark terminal at 200%",
+    "secrets": [
+      {
+        "category": "email",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
+        "rects": [
+          [
+            393,
+            168,
+            24,
+            48
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            417,
+            168,
+            458,
+            48
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "10.24.8.130",
+        "rects": [
+          [
+            297,
+            240,
+            265,
+            48
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "j.smith@mail.example.org",
+        "rects": [
+          [
+            249,
+            312,
+            578,
+            48
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "192.168.10.24",
+        "rects": [
+          [
+            224,
+            384,
+            313,
+            48
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "Mon 10:42",
+        "rects": [
+          [
+            851,
+            312,
+            217,
+            48
+          ]
+        ]
+      },
+      {
+        "text": "64 bytes",
+        "rects": [
+          [
+            562,
+            384,
+            193,
+            48
+          ]
+        ]
+      },
+      {
+        "text": "Version 2.14.3. See example.com",
+        "rects": [
+          [
+            104,
+            456,
+            747,
+            48
+          ]
+        ]
+      },
+      {
+        "text": "Send it to jane. Thanks",
+        "rects": [
+          [
+            104,
+            528,
+            554,
+            48
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "file": "scene-contacts-light-200.png",
+    "about": "Emails and IP addresses in a light terminal at 200%",
+    "secrets": [
+      {
+        "category": "email",
+        "text": "j",
+        "known_misses": {
+          "windows": "drops the first letter"
+        },
+        "rects": [
+          [
+            393,
+            168,
+            24,
+            48
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "ane.doe@example.com",
+        "rects": [
+          [
+            417,
+            168,
+            458,
+            48
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "10.24.8.130",
+        "rects": [
+          [
+            297,
+            240,
+            265,
+            48
+          ]
+        ]
+      },
+      {
+        "category": "email",
+        "text": "j.smith@mail.example.org",
+        "rects": [
+          [
+            249,
+            312,
+            578,
+            48
+          ]
+        ]
+      },
+      {
+        "category": "ip-address",
+        "text": "192.168.10.24",
+        "rects": [
+          [
+            224,
+            384,
+            313,
+            48
+          ]
+        ]
+      }
+    ],
+    "decoys": [
+      {
+        "text": "Mon 10:42",
+        "rects": [
+          [
+            851,
+            312,
+            217,
+            48
+          ]
+        ]
+      },
+      {
+        "text": "64 bytes",
+        "rects": [
+          [
+            562,
+            384,
+            193,
+            48
+          ]
+        ]
+      },
+      {
+        "text": "Version 2.14.3. See example.com",
+        "rects": [
+          [
+            104,
+            456,
+            747,
+            48
+          ]
+        ]
+      },
+      {
+        "text": "Send it to jane. Thanks",
+        "rects": [
+          [
+            104,
+            528,
+            554,
+            48
+          ]
+        ]
+      }
+    ]
+  },
+  {
     "file": "scene-logs.png",
     "about": "Container logs with a coloured service name before each line",
     "secrets": [
