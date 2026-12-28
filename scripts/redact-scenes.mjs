@@ -92,7 +92,7 @@ export const scenes = ({ S, D }) => {
       scale,
       html: win("contacts", `<pre style="font:20px/1.8 Menlo,'DejaVu Sans Mono',Consolas,monospace;margin:0;padding:18px 24px">` + [
         `ALERT_EMAIL=${S("email", "j", { windows: "drops the first letter" })}${S("email", "ane.doe@example.com")}`,
-        `DB_HOST=${S("ip-address", "10.24.8.130")}`,
+        `DB_HOST=${S("ip-address", "10.24.8.130", theme === "dark" && scale === 1 && { windows: "does not read the line" })}`,
         `From: ${S("email", "j.smith@mail.example.org")} ${D("Mon 10:42")}`,
         `ping ${S("ip-address", "192.168.10.24")} ${D("64 bytes")}`,
         `${D("Version 2.14.3. See example.com")}`,

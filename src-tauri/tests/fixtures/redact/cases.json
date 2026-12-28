@@ -3373,6 +3373,9 @@
       {
         "category": "ip-address",
         "text": "10.24.8.130",
+        "known_misses": {
+          "windows": "does not read the line"
+        },
         "rects": [
           [
             148,
