@@ -451,7 +451,7 @@ fn starts_something_new(text: &str) -> bool {
     static NEW: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             // "name=value" and "name:", but not the "=" base64 ends with ("Zm9v==").
-            r#"^["']?[^\W\d][\w.-]*["']?(?::|=+[^=])"#,
+            r#"^[{\[(]*["']?[^\W\d][\w.-]*["']?(?::|=+[^=])"#,
             r"|^[A-Z][A-Z0-9]*_[A-Z]|^[A-Z][A-Z_]{3,}[-=–—][a-z]",
             // "user@host" and then what a prompt has after it, also when OCR misreads part of that.
             r"|^\[?[\w.-]+@[\w.-]+(?::|\W?~|.{0,3}[$#%>]$)|^~(?:/|$)",
@@ -782,7 +782,8 @@ fn value_end(words: &[Word], first: usize, used: &[bool], max_gap: f32) -> usize
         // "-p" and "--region" after a space are the next option of a command.
         let option = OPTION.is_match(&b.text) && (is_space(a, b) || wide_as_others(words, last));
         let dash = a.text.ends_with(['-', '_', '—', '–']) || (b.text.starts_with(['-', '_', '—', '–']) && !option);
-        if !((gap <= max_gap && !is_space(a, b)) || (dash && gap <= 1.0)) || option || closes_quote(words, last) {
+        let link = ["http://", "https://"].iter().any(|p| b.text.starts_with(p));
+        if !((gap <= max_gap && !is_space(a, b)) || (dash && gap <= 1.0)) || option || link || closes_quote(words, last) {
             break;
         }
         last += 1;
@@ -803,11 +804,12 @@ fn wide_as_others(words: &[Word], i: usize) -> bool {
 }
 
 /// Whether word `i` ends with the second quote of a pair opened on this line. What comes after it is not part of
-/// the value, however close OCR puts it (`-H "Cookie: a=b" https://example.com`).
+/// the value, however close OCR puts it (`-H "Cookie: a=b" https://example.com`). OCR mixes up the kinds of quote,
+/// so they all count as one.
 fn closes_quote(words: &[Word], i: usize) -> bool {
-    let Some(quote) = words[i].text.chars().last().filter(|c| matches!(c, '"' | '\'')) else { return false };
-    let count = words[..=i].iter().flat_map(|w| w.text.chars()).filter(|&c| c == quote).count();
-    count >= 2 && count % 2 == 0
+    let is_quote = |c: &char| matches!(c, '"' | '\'' | '“' | '”' | '‘' | '’');
+    let count = words[..=i].iter().flat_map(|w| w.text.chars()).filter(is_quote).count();
+    words[i].text.ends_with(|c| is_quote(&c)) && count >= 2 && count % 2 == 0
 }
 
 /// The widest gap inside one run of text. A space in a UI font can be hardly wider.
@@ -2103,6 +2105,24 @@ mod tests {
     }
 
     #[test]
+    fn a_link_after_a_header_is_not_part_of_its_value() {
+        // Boxes as Vision gives them, 2 to 8 px apart. It read the closing `"` as `'`.
+        for (value, link) in [("demo-abc123'", "https://example.com/orders"), ("demo-abc123", "https://example.com/orders"), ("demo-abc123'", "localhost:3000/a")] {
+            let mut l = boxed(&[
+                ("curl", 557.0, 669.0), ("-H", 675.0, 743.0), ("\"Authorization:", 750.0, 1118.0), ("Bearer", 1125.0, 1287.0),
+                (value, 1294.0, 1600.0), (link, 1607.0, 2243.0),
+            ]);
+            let mut next = boxed(&[("{\"orders\":", 557.0, 796.0), ("12,", 865.0, 953.0)]);
+            l.words.iter_mut().for_each(|w| w.h = 50.0);
+            next.words.iter_mut().for_each(|w| (w.h, w.y) = (50.0, w.y + 72.0));
+            let hits = detect(&OcrResult { lines: vec![l.clone(), next.clone()] }, Categories::default());
+            let covered: Vec<bool> = l.words.iter().map(|w| word_covered(&hits, w)).collect();
+            assert_eq!(covered, [false, false, false, false, true, false], "{value} {link}: {hits:?}");
+            assert!(line_untouched(&hits, &next), "{hits:?}");
+        }
+    }
+
+    #[test]
     fn a_closing_quote_ends_a_value() {
         // Words given with their x and width: OCR can leave almost no gap at a space.
         let covered = |words: &[(&str, f32, f32)]| -> Vec<bool> {
@@ -3058,6 +3078,25 @@ mod tests {
         assert!(!cats.credit_cards);
         // Phone numbers stay off for settings saved before they were detected.
         assert!(!cats.phones);
+    }
+
+    /// Not a check: writes what the app reads and finds on an image, for the README pictures (scripts/docs-scene.mjs).
+    #[test]
+    #[ignore]
+    fn writes_what_auto_redact_finds() {
+        let img = image::open(std::env::var("LUMELA_SCENE").unwrap()).unwrap().to_rgba8();
+        let platform = crate::ocr::engine();
+        let read = |engine: &dyn crate::ocr::OcrEngine, lang| {
+            let mut ocr = crate::ocr::recognize_with(engine, &img, Some(lang), crate::ocr::UPSCALE_SMALL)?;
+            if crate::ocr::READ_MISSED_RUNS {
+                crate::ocr::read_missed(engine, &img, Some(lang), &mut ocr)?;
+            }
+            Ok::<_, String>(ocr)
+        };
+        // macOS Vision sometimes fails on every image for a while.
+        let ocr = read(platform.as_ref(), "en-US").or_else(|_| read(crate::ocr::tesseract().as_ref(), "eng")).unwrap();
+        let found = serde_json::json!({ "hits": detect(&ocr, Categories::default()), "ocr": ocr });
+        std::fs::write(std::env::var("LUMELA_SCENE_OUT").unwrap(), found.to_string()).unwrap();
     }
 
     fn phone_cats() -> Categories {
